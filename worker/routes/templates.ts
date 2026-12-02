@@ -10,7 +10,7 @@ import { builtinTemplates } from '../templates/builtin'
 import { renderMihomoConfig, type SelectedNode, type SelectedSlotNode } from '../templates/renderer'
 import { resolveCustomTemplates, resolveTemplate, templateBoundSlotKeys, templateView } from '../templates/resolver'
 import { SOURCE_SLOT_KEY_PATTERN, type TemplateSourceSlot } from '../templates/source-slots'
-import { MAX_TEMPLATE_BYTES, parseTemplateYaml } from '../templates/validator'
+import { MAX_TEMPLATE_BYTES, parseTemplateYaml, templateIncludeAllFlags } from '../templates/validator'
 import { slotProviderName } from '../templates/source-slots'
 import { readProfileSlotBindings } from '../profile-slot-bindings'
 import {
@@ -128,8 +128,9 @@ templatesRouter.post('/preview', async (c) => {
     : await resolveTemplate(c.env, input.templateId!)
   if (!template) return fail(c, 404, 'TEMPLATE_NOT_FOUND', '订阅模板不存在')
   const slots = template.sourceSlots
+  let includeAllFlags
   try {
-    parseTemplateYaml(template.yaml, slots)
+    includeAllFlags = templateIncludeAllFlags(template)
   } catch (error) {
     return fail(c, 422, 'TEMPLATE_INVALID', error instanceof Error ? error.message : '模板无效')
   }
@@ -178,12 +179,17 @@ templatesRouter.post('/preview', async (c) => {
     if (input.profileId) {
       const profile = await db(c.env).select().from(profiles).where(eq(profiles.id, input.profileId)).get()
       if (!profile) return fail(c, 404, 'PROFILE_NOT_FOUND', '配置不存在')
-      ;({ globalNodes, slotNodes } = await selectProfileNodes(c.env, profile, template))
+      ;({ globalNodes, slotNodes } = await selectProfileNodes(
+        c.env,
+        profile,
+        slots,
+        includeAllFlags.includesAllProxies,
+      ))
       proxyProviders = await resolveProfileProxyProviders(
         c.env,
         slots,
         await readProfileSlotBindings(c.env, profile.id),
-        await readProfileSubscriptionSources(c.env, profile.id),
+        includeAllFlags.includesAllProviders ? await readProfileSubscriptionSources(c.env, profile.id) : [],
       )
     }
     return ok(c, {

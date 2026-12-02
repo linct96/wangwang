@@ -146,6 +146,7 @@ export type TemplateSummary = {
   profileCount: number
   sourceSlots: TemplateSourceSlot[]
   includesAllProxies: boolean
+  includesAllProviders: boolean
   createdAt: string | null
   updatedAt: string | null
 }

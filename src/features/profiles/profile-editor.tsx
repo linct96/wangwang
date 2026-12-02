@@ -48,6 +48,7 @@ import '@/styles/profile-editor.css'
 const NODE_BINDING_EDITOR_SCOPE = { key: 'profile-node-binding', name: '全部节点', type: 'nodes' as const }
 
 const EMPTY_NODE_BINDING: ProfileNodeBinding = { mode: 'source', sourceIds: [], includeRegex: null, excludeRegex: null }
+const EMPTY_SUBSCRIPTION_SOURCE_IDS: string[] = []
 
 const nodeBindingSchema = z.discriminatedUnion('mode', [
   z.object({
@@ -139,7 +140,7 @@ function ProfileEditor({ id, initialTemplateId }: { id?: string; initialTemplate
       name: '',
       templateId: initialTemplateId && !initialTemplateId.startsWith('builtin:') ? initialTemplateId : '',
       nodeBinding: EMPTY_NODE_BINDING,
-      subscriptionSourceIds: [] as string[],
+      subscriptionSourceIds: EMPTY_SUBSCRIPTION_SOURCE_IDS,
       slotBindings: [] as ProfileSlotBinding[],
     },
     validationLogic: revalidateLogic(),
@@ -147,7 +148,7 @@ function ProfileEditor({ id, initialTemplateId }: { id?: string; initialTemplate
       onDynamic: z
         .object({
           name: z.string().trim().min(1, '请输入配置名称').max(60, '名称不能超过 60 个字符'),
-          subscriptionSourceIds: z.array(z.string()).max(20, '最多选择 20 个订阅源'),
+          subscriptionSourceIds: z.array(z.string()),
           nodeBinding: z.custom<ProfileNodeBinding>(),
           slotBindings: z.array(
             z.discriminatedUnion('mode', [
@@ -180,6 +181,9 @@ function ProfileEditor({ id, initialTemplateId }: { id?: string; initialTemplate
         })
         .superRefine((value, context) => {
           const template = templates.find(({ id }) => id === value.templateId)
+          if (template?.includesAllProviders && value.subscriptionSourceIds.length > 20) {
+            context.addIssue({ code: 'custom', message: '最多选择 20 个订阅源', path: ['subscriptionSourceIds'] })
+          }
           if (!template?.includesAllProxies) return
 
           const parsed = nodeBindingSchema.safeParse(value.nodeBinding)
@@ -191,12 +195,12 @@ function ProfileEditor({ id, initialTemplateId }: { id?: string; initialTemplate
           if (
             parsed.data.mode === 'source' &&
             !parsed.data.sourceIds.length &&
-            !value.subscriptionSourceIds.length &&
+            !(template.includesAllProviders && value.subscriptionSourceIds.length) &&
             !template.sourceSlots.some(({ type }) => type === 'subscription')
           ) {
             context.addIssue({
               code: 'custom',
-              message: '请选择全部节点、全部订阅源或绑定订阅源槽位',
+              message: template.includesAllProviders ? '请选择全部节点或全部订阅源' : '请至少选择一个节点源',
               path: ['nodeBinding', 'sourceIds'],
             })
           }
@@ -228,16 +232,15 @@ function ProfileEditor({ id, initialTemplateId }: { id?: string; initialTemplate
       setError('')
       setPhase('saving')
       try {
-        const nodeBinding = templates.find(({ id }) => id === value.templateId)?.includesAllProxies
-          ? value.nodeBinding
-          : undefined
+        const template = templates.find(({ id }) => id === value.templateId)
+        const nodeBinding = template?.includesAllProxies ? value.nodeBinding : undefined
         const result = await api<{ profile: Profile; jobId: string }>(id ? `/profiles/${id}` : '/profiles', {
           method: id ? 'PATCH' : 'POST',
           body: JSON.stringify({
             name: value.name,
             tags: [],
             templateId: value.templateId,
-            subscriptionSourceIds: value.subscriptionSourceIds,
+            subscriptionSourceIds: template?.includesAllProviders ? value.subscriptionSourceIds : undefined,
             nodeBinding:
               nodeBinding?.mode === 'node' ? { mode: nodeBinding.mode, nodeIds: nodeBinding.nodeIds } : nodeBinding,
             slotBindings: value.slotBindings.map((binding) =>
@@ -317,7 +320,7 @@ function ProfileEditor({ id, initialTemplateId }: { id?: string; initialTemplate
             name: '',
             templateId: selectedTemplate?.id || '',
             nodeBinding: EMPTY_NODE_BINDING,
-            subscriptionSourceIds: [],
+            subscriptionSourceIds: EMPTY_SUBSCRIPTION_SOURCE_IDS,
             slotBindings: initialBindings,
           },
       { keepDefaultValues: true },
@@ -325,7 +328,8 @@ function ProfileEditor({ id, initialTemplateId }: { id?: string; initialTemplate
   }, [form, id, initialTemplateId, profile, templates, custom, formMounted])
 
   const selectedTemplateId = useStore(form.store, (state) => state.values.templateId)
-  const includesAllProxies = templates.find(({ id }) => id === selectedTemplateId)?.includesAllProxies
+  const selectedTemplate = templates.find(({ id }) => id === selectedTemplateId)
+  const { includesAllProxies, includesAllProviders } = selectedTemplate ?? {}
   const templateDetail = templateDetailsCache.get(selectedTemplateId)
   const templateDetailLoading = Boolean(
     selectedTemplateId && !templateDetail && templateDetailError?.id !== selectedTemplateId,
@@ -570,15 +574,15 @@ function ProfileEditor({ id, initialTemplateId }: { id?: string; initialTemplate
                 </form.Subscribe>
               </section>
 
-              <section
-                id="profile-subscriptions-section"
-                className="profile-section"
-                tabIndex={-1}
-                aria-label="全部订阅源"
-              >
+              {includesAllProviders && (
                 <form.Field name="subscriptionSourceIds">
                   {(field) => (
-                    <div className="flex flex-col gap-0">
+                    <section
+                      id="profile-subscriptions-section"
+                      className="profile-section flex flex-col gap-0"
+                      tabIndex={-1}
+                      aria-label="全部订阅源"
+                    >
                       <div className="profile-section-header">
                         <div
                           className="profile-section-header-trigger"
@@ -628,10 +632,10 @@ function ProfileEditor({ id, initialTemplateId }: { id?: string; initialTemplate
                           )}
                         </div>
                       )}
-                    </div>
+                    </section>
                   )}
                 </form.Field>
-              </section>
+              )}
 
               {includesAllProxies && (
                 <form.Field name="nodeBinding">
@@ -861,7 +865,7 @@ function ProfileEditor({ id, initialTemplateId }: { id?: string; initialTemplate
                     }}
                     templateId={templateId}
                     nodeBinding={includesAllProxies ? nodeBinding : EMPTY_NODE_BINDING}
-                    subscriptionSourceIds={subscriptionSourceIds}
+                    subscriptionSourceIds={includesAllProviders ? subscriptionSourceIds : EMPTY_SUBSCRIPTION_SOURCE_IDS}
                     slotBindings={slotBindings}
                     nodes={nodes}
                     sources={sources}
@@ -889,10 +893,11 @@ function ProfileEditor({ id, initialTemplateId }: { id?: string; initialTemplate
                     })
                   const unavailable =
                     unavailableSubscription ||
-                    values.subscriptionSourceIds.some((id) => {
-                      const source = sources.find((source) => source.id === id)
-                      return !source || source.kind !== 'url' || !source.enabled || !source.url
-                    }) ||
+                    (includesAllProviders &&
+                      values.subscriptionSourceIds.some((id) => {
+                        const source = sources.find((source) => source.id === id)
+                        return !source || source.kind !== 'url' || !source.enabled || !source.url
+                      })) ||
                     [includesAllProxies ? values.nodeBinding : EMPTY_NODE_BINDING, ...values.slotBindings].some(
                       (binding) =>
                         binding.mode === 'node' &&

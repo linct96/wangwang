@@ -8,7 +8,7 @@ import { createJob, db, selectDraftProfileNodes } from '../tasks'
 import { subscriptionToken, subscriptionTokenHash } from '../security'
 import { resolveTemplate } from '../templates/resolver'
 import { renderMihomoConfig } from '../templates/renderer'
-import { templateIncludesAllProxies } from '../templates/validator'
+import { templateIncludeAllFlags } from '../templates/validator'
 import {
   readProfileSlotBindings,
   replaceProfileSlotBindings,
@@ -178,12 +178,13 @@ profilesRouter.post('/', async (c) => {
   if (!template) return fail(c, 404, 'TEMPLATE_NOT_FOUND', '订阅模板不存在')
   const slots = template.sourceSlots
 
+  const { includesAllProxies, includesAllProviders } = templateIncludeAllFlags(template)
+  const subscriptionSourceIds = includesAllProviders ? [...new Set(input.subscriptionSourceIds)] : []
   let nodeBinding
   let bindings
-  const subscriptionSourceIds = [...new Set(input.subscriptionSourceIds)]
   try {
     ;[nodeBinding, bindings] = await Promise.all([
-      templateIncludesAllProxies(template)
+      includesAllProxies
         ? validateProfileNodeBinding(
             c.env,
             input.nodeBinding ?? EMPTY_PROFILE_NODE_BINDING,
@@ -239,24 +240,26 @@ profilesRouter.post('/preview', async (c) => {
 
   const slotNames = new Map(template.sourceSlots.map(({ key, name }) => [key, name]))
   try {
+    const { includesAllProxies, includesAllProviders } = templateIncludeAllFlags(template)
+    const subscriptionSourceIds = includesAllProviders ? input.subscriptionSourceIds : []
     const bindings = await validateProfileSlotBindings(
       c.env,
       template.sourceSlots,
       input.slotBindings,
-      input.subscriptionSourceIds,
+      subscriptionSourceIds,
     )
     const proxyProviders = await resolveProfileProxyProviders(
       c.env,
       template.sourceSlots,
       bindings,
-      input.subscriptionSourceIds,
+      subscriptionSourceIds,
     )
     const providerSlotKeys = new Set(
       template.sourceSlots.filter(({ type }) => type === 'subscription').map(({ key }) => key),
     )
     const { globalNodes, slotNodes } = await selectDraftProfileNodes(
       c.env,
-      { ...input, nodeBinding: templateIncludesAllProxies(template) ? input.nodeBinding : undefined },
+      { ...input, nodeBinding: includesAllProxies ? input.nodeBinding : undefined },
       slotNames,
       providerSlotKeys,
     )
@@ -291,13 +294,18 @@ profilesRouter.patch('/:id', async (c) => {
   const template = await resolveTemplate(c.env, input.templateId || current.templateId)
   if (!template) return fail(c, 404, 'TEMPLATE_NOT_FOUND', '订阅模板不存在')
   const slots = template.sourceSlots
+  const { includesAllProxies, includesAllProviders } = templateIncludeAllFlags(template)
   const subscriptionSourceIds =
-    input.subscriptionSourceIds === undefined ? undefined : [...new Set(input.subscriptionSourceIds)]
-  const nextSubscriptionSourceIds = subscriptionSourceIds ?? (await readProfileSubscriptionSources(c.env, id))
+    includesAllProviders && input.subscriptionSourceIds !== undefined
+      ? [...new Set(input.subscriptionSourceIds)]
+      : undefined
+  const nextSubscriptionSourceIds = includesAllProviders
+    ? (subscriptionSourceIds ?? (await readProfileSubscriptionSources(c.env, id)))
+    : []
   let nodeBinding
   if (input.nodeBinding || input.templateId || input.slotBindings || subscriptionSourceIds) {
     try {
-      if (templateIncludesAllProxies(template)) {
+      if (includesAllProxies) {
         nodeBinding = await validateProfileNodeBinding(
           c.env,
           input.nodeBinding ?? (await readProfileNodeBinding(c.env, id)),

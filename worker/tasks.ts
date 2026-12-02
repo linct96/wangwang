@@ -29,7 +29,7 @@ import { nodeTagViews, profileFilterTagIds } from './tag-store'
 import { renderMihomoConfig, type SelectedNode, type SelectedSlotNode } from './templates/renderer'
 import { resolveTemplate } from './templates/resolver'
 import type { TemplateSourceSlot } from './templates/source-slots'
-import { templateIncludesAllProxies } from './templates/validator'
+import { templateIncludeAllFlags } from './templates/validator'
 
 const MAX_SOURCE_BYTES = 1024 * 1024
 export const MAX_JOB_ATTEMPTS = 4 // 首次执行 + wrangler.jsonc 中的 3 次重试。
@@ -677,14 +677,13 @@ async function selectGlobalNodes(env: Env, profileId: string, binding: ProfileNo
 export async function selectProfileNodes(
   env: Env,
   profile: typeof profiles.$inferSelect,
-  template: { yaml: string; sourceSlots: TemplateSourceSlot[] },
+  sourceSlots: TemplateSourceSlot[],
+  includesAllProxies: boolean,
 ): Promise<{ globalNodes: SelectedNode[]; slotNodes: SelectedSlotNode[] }> {
-  const slotNames = new Map(template.sourceSlots.map(({ key, name }) => [key, name]))
-  const providerSlotKeys = new Set(
-    template.sourceSlots.filter(({ type }) => type === 'subscription').map(({ key }) => key),
-  )
+  const slotNames = new Map(sourceSlots.map(({ key, name }) => [key, name]))
+  const providerSlotKeys = new Set(sourceSlots.filter(({ type }) => type === 'subscription').map(({ key }) => key))
   const [globalNodes, allBindings] = await Promise.all([
-    templateIncludesAllProxies(template)
+    includesAllProxies
       ? readProfileNodeBinding(env, profile.id).then((binding) => selectGlobalNodes(env, profile.id, binding))
       : [],
     readProfileSlotBindings(env, profile.id),
@@ -893,12 +892,13 @@ export async function compileProfile(env: Env, profileId: string, lease?: JobLea
   const template = await resolveTemplate(env, profile.templateId)
   if (!template) throw new PermanentJobError('订阅模板不存在')
 
-  const selected = await selectProfileNodes(env, profile, template)
+  const { includesAllProxies, includesAllProviders } = templateIncludeAllFlags(template)
+  const selected = await selectProfileNodes(env, profile, template.sourceSlots, includesAllProxies)
   let yaml: string
   try {
     const [bindings, subscriptionSourceIds] = await Promise.all([
       readProfileSlotBindings(env, profile.id),
-      readProfileSubscriptionSources(env, profile.id),
+      includesAllProviders ? readProfileSubscriptionSources(env, profile.id) : [],
     ])
     const proxyProviders = await resolveProfileProxyProviders(
       env,
