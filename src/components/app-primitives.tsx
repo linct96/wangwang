@@ -75,6 +75,7 @@ export function AppConfirmDialog({
   description,
   children,
   confirmLabel = '确认',
+  confirmVariant = 'destructive',
   busy = false,
   onClose,
   onConfirm,
@@ -83,6 +84,7 @@ export function AppConfirmDialog({
   description: ReactNode
   children?: ReactNode
   confirmLabel?: string
+  confirmVariant?: React.ComponentProps<typeof Button>['variant']
   busy?: boolean
   onClose: () => void
   onConfirm: () => void
@@ -98,7 +100,7 @@ export function AppConfirmDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
+            variant={confirmVariant}
             disabled={busy}
             onClick={(event) => {
               event.preventDefault()

@@ -4,9 +4,9 @@ import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ArrowLeft, RefreshCw, Upload, WandSparkles } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
-import { api } from '@/api/client'
+import { api, ApiError } from '@/api/client'
 import type { TemplateDetail } from '@/api/types'
-import { IconButton, PageState } from '@/components/app-primitives'
+import { AppConfirmDialog, IconButton, PageState } from '@/components/app-primitives'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
@@ -56,6 +56,8 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
   const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const [slotLockMessage, setSlotLockMessage] = useState('')
+  const [duplicateError, setDuplicateError] = useState('')
   const initialMode = source === 'import' ? 'yaml' : 'visual'
   const initialSourceSlots = source === 'blank' ? blankSourceSlots : []
   const [mode, setMode] = useState<'visual' | 'yaml'>(initialMode)
@@ -269,30 +271,53 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
     }
   }
 
+  function getTemplateInput() {
+    return {
+      name,
+      description: description.trim() || null,
+      yaml: mode === 'visual' ? materializeVisualYaml() : yamlRef.current,
+      sourceSlots: sourceSlotsRef.current,
+    }
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault()
-    if (loading || loadError) return
+    if (loading || loadError || busy || slotLockMessage) return
     setBusy('save')
     setError('')
     try {
-      const yamlToSave = mode === 'visual' ? materializeVisualYaml() : yamlRef.current
       const result = await api<TemplateDetail | { template: TemplateDetail; jobIds: string[] }>(
         id ? `/templates/${id}` : '/templates',
-        {
-          method: id ? 'PATCH' : 'POST',
-          body: JSON.stringify({
-            name,
-            description: description.trim() || null,
-            yaml: yamlToSave,
-            sourceSlots: sourceSlotsRef.current,
-          }),
-        },
+        { method: id ? 'PATCH' : 'POST', body: JSON.stringify(getTemplateInput()) },
       )
       const jobs = 'jobIds' in result ? result.jobIds.length : 0
       toast.success(jobs ? `模板已保存，正在更新 ${jobs} 个配置` : '模板已保存')
       await navigate({ to: '/templates' })
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '模板保存失败')
+      if (id && reason instanceof ApiError && reason.code === 'TEMPLATE_SOURCE_SLOTS_LOCKED') {
+        setDuplicateError('')
+        setSlotLockMessage(reason.message)
+      } else {
+        setError(reason instanceof Error ? reason.message : '模板保存失败')
+      }
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function createFromDraft() {
+    if (busy) return
+    setBusy('duplicate')
+    setDuplicateError('')
+    try {
+      const template = await api<TemplateDetail>('/templates', {
+        method: 'POST',
+        body: JSON.stringify(getTemplateInput()),
+      })
+      toast.success('新模板已创建')
+      await navigate({ to: '/templates/$id/edit', params: { id: template.id } })
+    } catch (reason) {
+      setDuplicateError(reason instanceof Error ? reason.message : '创建新模板失败')
     } finally {
       setBusy('')
     }
@@ -462,6 +487,23 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
             </div>
           </div>
         </form>
+      )}
+      {slotLockMessage && (
+        <AppConfirmDialog
+          title={slotLockMessage}
+          description="将用当前编辑内容创建新模板，包括尚未保存的修改。原模板及使用它的配置不受影响。"
+          confirmLabel={busy === 'duplicate' ? '正在创建…' : '复制并创建新模板'}
+          confirmVariant="default"
+          busy={busy === 'duplicate'}
+          onClose={() => setSlotLockMessage('')}
+          onConfirm={() => void createFromDraft()}
+        >
+          {duplicateError && (
+            <Alert variant="destructive">
+              <AlertDescription>{duplicateError}</AlertDescription>
+            </Alert>
+          )}
+        </AppConfirmDialog>
       )}
     </div>
   )

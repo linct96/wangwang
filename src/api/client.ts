@@ -1,3 +1,13 @@
+export class ApiError extends Error {
+  readonly code?: string
+
+  constructor(message: string, code?: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.code = code
+  }
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
@@ -7,7 +17,9 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     window.location.reload()
     throw new Error('请先登录')
   }
-  const payload = (await response.json()) as { data?: T; error?: { message: string } }
-  if (!response.ok || payload.data === undefined) throw new Error(payload.error?.message || '请求失败')
+  const payload = (await response.json()) as { data?: T; error?: { message: string; code?: string } }
+  if (!response.ok || payload.data === undefined) {
+    throw new ApiError(payload.error?.message || '请求失败', payload.error?.code)
+  }
   return payload.data
 }
