@@ -39,7 +39,7 @@ import { nodeTagViews, replaceNodeDirectTags, replaceNodeDirectTagsForNodes } fr
 import type { PreferredEndpoint } from '../../shared/preferred-node'
 
 export const nodesRouter = new Hono<{ Bindings: Env }>()
-const importProtocols = new Set(['ss', 'vmess', 'vless', 'trojan', 'hysteria2', 'tuic', 'anytls'])
+const importProtocols = new Set(['ss', 'vmess', 'vless', 'trojan', 'hysteria2', 'tuic', 'anytls', 'masque'])
 
 async function ensurePhysicalNode(env: Env, config: PhysicalProxyConfig, nodeFingerprint: string, now: number) {
   const id = crypto.randomUUID()
