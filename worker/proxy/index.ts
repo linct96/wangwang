@@ -1,4 +1,4 @@
-import { parse, stringify } from 'yaml'
+import { isAlias, isSeq, parse, parseDocument, stringify } from 'yaml'
 import { compileRegex } from '../../shared/regex'
 import type { PhysicalProxyConfig, ProxyConfig } from '../db'
 import { parseAnytls } from './parsers/anytls'
@@ -115,14 +115,12 @@ export async function fingerprint(config: PhysicalProxyConfig) {
 }
 
 function yamlNodes(text: string): ProxyConfig[] | null {
-  const document = parse(text, { maxAliasCount: 20 }) as unknown
-  const items =
-    document && typeof document === 'object' && Array.isArray((document as { proxies?: unknown }).proxies)
-      ? (document as { proxies: unknown[] }).proxies
-      : Array.isArray(document)
-        ? document
-        : null
-  if (!items) return null
+  const document = parseDocument(text)
+  if (document.errors.length) throw document.errors[0]
+  const proxies = isSeq(document.contents) ? document.contents : document.get('proxies', true)
+  if (!isSeq(proxies) && !isAlias(proxies)) return null
+  const items: unknown = proxies.toJS(document)
+  if (!Array.isArray(items)) return null
   return items.map((item, index) => {
     if (!item || typeof item !== 'object')
       return {
