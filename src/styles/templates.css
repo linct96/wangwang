@@ -1012,6 +1012,71 @@
   .template-geo-url-field:hover {
     border-color: color-mix(in oklch, var(--border) 70%, var(--foreground));
   }
+  .template-locate-target {
+    scroll-margin-top: 88px;
+    scroll-margin-bottom: 96px;
+  }
+  .template-locate-highlight {
+    border-radius: var(--radius-sm);
+    animation: templateLocatePulse 1.6s ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .template-locate-highlight {
+      animation: none;
+      box-shadow: 0 0 0 2px color-mix(in oklch, var(--destructive) 55%, transparent);
+    }
+  }
+}
+
+@keyframes templateLocatePulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--destructive) 55%, transparent);
+  }
+  25% {
+    box-shadow: 0 0 0 4px color-mix(in oklch, var(--destructive) 42%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.template-footer-issue-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1.45;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.template-footer-issue-item:hover {
+  background: var(--accent);
+}
+
+.template-footer-issue-item:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.template-footer-issue-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs, 4px);
+  border: 1px solid color-mix(in oklch, var(--destructive) 30%, transparent);
+  background: color-mix(in oklch, var(--destructive) 10%, transparent);
+  color: var(--destructive);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .template-source-grid {

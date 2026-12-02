@@ -119,31 +119,24 @@ function analyzeRuleSetReferences(
   }
 }
 
+export function visualIssueKey(issue: VisualIssue) {
+  return JSON.stringify([
+    issue.code,
+    issue.slotKey,
+    issue.groupId,
+    issue.providerId,
+    issue.ruleId,
+    issue.geoField,
+    issue.snifferField,
+    issue.message,
+  ])
+}
+
 export function validateVisualDraft(draft: VisualTemplateDraft, initial: VisualIssue[] = []) {
   const issues = [...initial]
-  const issueKeys = new Set(
-    initial.map((issue) =>
-      JSON.stringify([
-        issue.code,
-        issue.groupId,
-        issue.providerId,
-        issue.ruleId,
-        issue.geoField,
-        issue.snifferField,
-        issue.message,
-      ]),
-    ),
-  )
+  const issueKeys = new Set(initial.map(visualIssueKey))
   const add = (issue: VisualIssue) => {
-    const key = JSON.stringify([
-      issue.code,
-      issue.groupId,
-      issue.providerId,
-      issue.ruleId,
-      issue.geoField,
-      issue.snifferField,
-      issue.message,
-    ])
+    const key = visualIssueKey(issue)
     if (issueKeys.has(key)) return
     issueKeys.add(key)
     issues.push(issue)
@@ -467,13 +460,22 @@ export function validateVisualDraft(draft: VisualTemplateDraft, initial: VisualI
       })
   })
   const ruleSetReferencesByProvider = new Map<string, RuleSetReference[]>()
-  let matchCount = 0
+  let hasMatch = false
   draft.rules.forEach((rule, index) => {
     if (rule.kind === 'raw') {
       add({ level: 'warning', code: 'RAW_RULE', message: '存在仅支持 YAML 编辑的高级规则', ruleId: rule.id })
       return
     }
-    if (rule.type === 'MATCH') matchCount += 1
+    if (rule.type === 'MATCH') {
+      if (hasMatch)
+        add({
+          level: 'error',
+          code: 'MULTIPLE_MATCH',
+          message: `第 ${index + 1} 条规则为重复的 MATCH 兜底规则`,
+          ruleId: rule.id,
+        })
+      hasMatch = true
+    }
     if (rule.type !== 'MATCH' && rule.type !== 'RULE-SET' && !rule.value.trim())
       add({
         level: 'error',
@@ -548,7 +550,6 @@ export function validateVisualDraft(draft: VisualTemplateDraft, initial: VisualI
       })
   })
   analyzeRuleSetReferences(ruleSetReferencesByProvider, providerById, add)
-  if (matchCount > 1) add({ level: 'error', code: 'MULTIPLE_MATCH', message: '存在多个 MATCH 兜底规则' })
   const graph = new Map<string, string[]>()
   draft.groups.forEach((group) =>
     graph.set(

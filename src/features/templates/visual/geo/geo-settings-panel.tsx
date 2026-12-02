@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, Database, Map, Replace, Sparkles, Trash2, X } from 'lucide-react'
+import { ChevronDown, CircleAlert, Database, Map, Replace, Sparkles, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { IconButton } from '@/components/app-primitives'
 import { Badge } from '@/components/ui/badge'
@@ -67,13 +67,20 @@ const GEO_URL_FIELDS: GeoFieldConfig[] = [
 export function GeoSettingsPanel({
   value,
   issues,
+  forceExpandNonce,
   onChange,
 }: {
   value: GeoSettingsDraft
   issues: VisualIssue[]
+  forceExpandNonce?: number
   onChange: (value: GeoSettingsDraft) => void
 }) {
   const [expanded, setExpanded] = useState(false)
+  const [prevExpandNonce, setPrevExpandNonce] = useState(forceExpandNonce)
+  if (forceExpandNonce !== undefined && forceExpandNonce !== prevExpandNonce) {
+    setPrevExpandNonce(forceExpandNonce)
+    setExpanded(true)
+  }
 
   const update = (patch: Partial<GeoSettingsDraft>) => onChange({ ...value, ...patch, geoxUrl: { ...value.geoxUrl } })
 
@@ -113,7 +120,8 @@ export function GeoSettingsPanel({
   const activePreset = detectActivePreset(value)
   const mode = value.geodataMode === true ? 'dat' : 'mmdb'
   const isAutoUpdate = value.geoAutoUpdate === true
-  const intervalIssue = issues.find((issue) => issue.geoField === 'geo-update-interval' && issue.level === 'error')
+  const geoErrors = issues.filter((issue) => Boolean(issue.geoField) && issue.level === 'error')
+  const intervalIssue = geoErrors.find((issue) => issue.geoField === 'geo-update-interval')
 
   const hasAnyCustomValue =
     value.geodataMode != null ||
@@ -123,7 +131,14 @@ export function GeoSettingsPanel({
 
   return (
     <section className="template-visual-section">
-      <div className="template-visual-card template-geo-card">
+      <div
+        id="template-section-geo"
+        tabIndex={-1}
+        className={cn(
+          'template-visual-card template-geo-card template-locate-target',
+          geoErrors.length > 0 && 'template-rule-issue',
+        )}
+      >
         {/* 卡片头部 */}
         <header className="template-visual-card-header template-geo-header">
           <div
@@ -143,6 +158,16 @@ export function GeoSettingsPanel({
               <Map className="size-4 text-sky-500" />
               <strong>GEO 数据库 (GeoData)</strong>
             </div>
+
+            {geoErrors.length > 0 && (
+              <span
+                className="flex items-center gap-1 min-w-0 text-xs text-destructive"
+                title={geoErrors.map((issue) => issue.message).join('\n')}
+              >
+                <CircleAlert className="size-3.5 shrink-0" />
+                <span className="truncate max-w-[200px] sm:max-w-[260px]">{geoErrors[0].message}</span>
+              </span>
+            )}
 
             {/* 状态徽标组 */}
             <div className="template-geo-badges hidden sm:flex items-center gap-1.5 ml-1">

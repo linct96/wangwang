@@ -25,10 +25,16 @@ import { SnifferSettingsPanel } from './sniffer/sniffer-settings-panel'
 import { ProviderDialog, ProviderList } from './rule-providers'
 import { applyRuleSetPresets, insertRulesBeforeMatch, RuleSetPresetDialog } from './rule-set-presets'
 
+export type VisualLocateTarget = {
+  nonce: number
+  issue: VisualIssue
+}
+
 export function VisualTemplateEditor({
   draft,
   issues,
   boundSlotKeys = [],
+  locateTarget,
   onChange,
   geoProvider = 'metacubex',
   customGeo = false,
@@ -36,6 +42,7 @@ export function VisualTemplateEditor({
   draft: VisualTemplateDraft
   issues: VisualIssue[]
   boundSlotKeys?: string[]
+  locateTarget?: VisualLocateTarget | null
   onChange: (draft: VisualTemplateDraft, meta?: VisualChangeMeta) => void
   geoProvider?: GeoProvider | ((type: 'GEOSITE' | 'GEOIP') => GeoProvider)
   customGeo?: boolean
@@ -152,11 +159,13 @@ export function VisualTemplateEditor({
       toast.error('该代理组可能被高级配置引用，请先在 YAML 模式确认后再重命名')
       return
     }
-    // default-selected 保存的是名称，不是运行时 groupId；组重命名时必须同步它。
+    // default-selected 存的是名称；同名时用成员 ID 确认它引用了被重命名的组。
     update({
       ...draft,
       groups: groups.map((group) =>
-        group.kind === 'structured' && group.defaultSelected === previous.name
+        group.kind === 'structured' &&
+        group.defaultSelected === previous.name &&
+        group.members.some((member) => member.kind === 'group' && member.groupId === changed.id)
           ? { ...group, defaultSelected: changed.name }
           : group,
       ),
@@ -172,13 +181,19 @@ export function VisualTemplateEditor({
           <AlertDescription>{warnings.map((issue) => issue.message).join('；')}</AlertDescription>
         </Alert>
       )}
-      <GeoSettingsPanel value={draft.geo} issues={issues} onChange={(geo) => update({ ...draft, geo })} />
+      <GeoSettingsPanel
+        value={draft.geo}
+        issues={issues}
+        forceExpandNonce={locateTarget?.issue.geoField ? locateTarget.nonce : undefined}
+        onChange={(geo) => update({ ...draft, geo })}
+      />
       <SnifferSettingsPanel
         value={draft.sniffer}
         issues={issues}
+        forceExpandNonce={locateTarget?.issue.snifferField ? locateTarget.nonce : undefined}
         onChange={(sniffer) => update({ ...draft, sniffer })}
       />
-      <section className="template-visual-section">
+      <section id="template-section-slots" tabIndex={-1} className="template-visual-section template-locate-target">
         <header className="template-visual-toolbar">
           <div className="template-rule-header-left">
             <h2>节点源槽位</h2>
@@ -198,12 +213,14 @@ export function VisualTemplateEditor({
           groups={draft.groups}
           issues={issues}
           boundSlotKeys={boundSlotKeys}
+          locateSlotKey={locateTarget?.issue.slotKey}
+          locateNonce={locateTarget?.nonce}
           onChange={updateSlots}
           onSave={saveSlot}
           onDelete={removeSlot}
         />
       </section>
-      <section className="template-visual-section">
+      <section id="template-section-groups" tabIndex={-1} className="template-visual-section template-locate-target">
         <header className="template-visual-toolbar">
           <div className="template-rule-header-left">
             <h2>代理组</h2>
@@ -223,11 +240,14 @@ export function VisualTemplateEditor({
         <GroupList
           groups={draft.groups}
           sourceSlots={draft.sourceSlots}
+          issues={issues}
+          locateGroupId={locateTarget?.issue.groupId}
+          locateNonce={locateTarget?.nonce}
           onChange={updateGroups}
           onDelete={removeGroup}
         />
       </section>
-      <section className="template-visual-section">
+      <section id="template-section-providers" tabIndex={-1} className="template-visual-section template-locate-target">
         <header className="template-visual-toolbar">
           <div className="template-rule-header-left">
             <h2>规则集数据源</h2>
@@ -262,6 +282,8 @@ export function VisualTemplateEditor({
           <ProviderList
             draft={draft}
             issues={issues}
+            locateProviderId={locateTarget?.issue.providerId}
+            locateNonce={locateTarget?.nonce}
             onChange={updateProviders}
             onDelete={removeProvider}
             onUse={addRuleForProvider}
@@ -273,7 +295,7 @@ export function VisualTemplateEditor({
           </div>
         )}
       </section>
-      <section className="template-visual-section">
+      <section id="template-section-rules" tabIndex={-1} className="template-visual-section template-locate-target">
         <header className="template-visual-toolbar">
           <div className="template-rule-header-left">
             <h2>分流规则</h2>

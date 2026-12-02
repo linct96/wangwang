@@ -37,6 +37,7 @@ export function ProviderCard({
   references,
   issues,
   index,
+  forceExpandNonce,
   onSave,
   onDelete,
   onUse,
@@ -47,18 +48,24 @@ export function ProviderCard({
   references: number
   issues: VisualIssue[]
   index: number
+  forceExpandNonce?: number
   onSave: (provider: RuleProviderDraft) => void
   onDelete: () => void
   onUse: () => void
 }) {
   const [expanded, setExpanded] = useState(false)
+  const [prevExpandNonce, setPrevExpandNonce] = useState(forceExpandNonce)
+  if (forceExpandNonce !== undefined && forceExpandNonce !== prevExpandNonce) {
+    setPrevExpandNonce(forceExpandNonce)
+    setExpanded(true)
+  }
   const [view, setView] = useState(false)
   const { ref, handleRef, isDragging } = useSortable({
     id: provider.id,
     index,
   })
-  const duplicateNameIssue = issues.find((issue) => issue.code === 'PROVIDER_NAME_DUPLICATE')
-  const expandedIssues = issues.filter((issue) => issue !== duplicateNameIssue)
+  const providerErrors = issues.filter((issue) => issue.level === 'error')
+  const expandedWarnings = issues.filter((issue) => issue.level === 'warning')
   const providerProxy = provider.kind === 'structured' ? provider.proxy : undefined
   const proxy = providerProxy
     ? providerProxy.kind === 'group'
@@ -67,11 +74,13 @@ export function ProviderCard({
     : '未指定'
   return (
     <article
+      id={`template-provider-${provider.id}`}
+      tabIndex={-1}
       ref={ref}
       className={cn(
-        'template-visual-card',
+        'template-visual-card template-locate-target',
         isDragging && 'template-card-dragging',
-        issues.some((issue) => issue.level === 'error') && 'template-rule-issue',
+        providerErrors.length > 0 && 'template-rule-issue',
       )}
     >
       <header className="template-visual-card-header">
@@ -123,11 +132,15 @@ export function ProviderCard({
           </IconButton>
         </div>
       </header>
-      {duplicateNameIssue && (
-        <p className="flex items-center gap-1.5 pb-3 pl-7 text-xs text-destructive">
-          <CircleAlert className="size-3.5 shrink-0" />
-          名称重复，请将其中一个数据源改为唯一名称
-        </p>
+      {providerErrors.length > 0 && (
+        <div className="flex flex-col gap-1 pb-3 pl-7 text-xs text-destructive">
+          {providerErrors.map((issue, issueIndex) => (
+            <p key={`${issue.code}-${issueIndex}`} className="flex items-center gap-1.5">
+              <CircleAlert className="size-3.5 shrink-0" />
+              <span>{issue.message}</span>
+            </p>
+          ))}
+        </div>
       )}
       {expanded && (
         <div className="template-group-expanded">
@@ -158,8 +171,8 @@ export function ProviderCard({
               )}
             </div>
           )}
-          {expandedIssues.length > 0 && (
-            <p className="text-xs text-muted-foreground">{expandedIssues.map((issue) => issue.message).join('；')}</p>
+          {expandedWarnings.length > 0 && (
+            <p className="text-xs text-muted-foreground">{expandedWarnings.map((issue) => issue.message).join('；')}</p>
           )}
         </div>
       )}

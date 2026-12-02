@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, Radar } from 'lucide-react'
+import { ChevronDown, CircleAlert, Radar } from 'lucide-react'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -78,13 +78,20 @@ function parsePortsInput(text: string): { ports: (number | string)[]; error?: st
 export function SnifferSettingsPanel({
   value,
   issues,
+  forceExpandNonce,
   onChange,
 }: {
   value: SnifferSettingsDraft
   issues: VisualIssue[]
+  forceExpandNonce?: number
   onChange: (value: SnifferSettingsDraft) => void
 }) {
   const [expanded, setExpanded] = useState(false)
+  const [prevExpandNonce, setPrevExpandNonce] = useState(forceExpandNonce)
+  if (forceExpandNonce !== undefined && forceExpandNonce !== prevExpandNonce) {
+    setPrevExpandNonce(forceExpandNonce)
+    setExpanded(true)
+  }
 
   // 端口文本与输入错误本地状态
   const sniffKey = PROTOCOL_CONFIGS.map(({ key }) => `${key}:${(value.sniff[key]?.ports ?? []).join(',')}`).join('|')
@@ -123,7 +130,8 @@ export function SnifferSettingsPanel({
 
   const isSnifferEnabled = Boolean(value.enable)
 
-  const generalPortsIssue = issues.find((i) => i.snifferField === 'ports' && i.level === 'error')?.message
+  const snifferErrors = issues.filter((issue) => Boolean(issue.snifferField) && issue.level === 'error')
+  const generalPortsIssue = snifferErrors.find((i) => i.snifferField === 'ports')?.message
 
   const handlePortChange = (proto: ProtoKey, text: string) => {
     setPortTexts((prev) => ({ ...prev, [proto]: text }))
@@ -198,7 +206,14 @@ export function SnifferSettingsPanel({
 
   return (
     <section className="template-visual-section">
-      <div className="template-visual-card template-geo-card">
+      <div
+        id="template-section-sniffer"
+        tabIndex={-1}
+        className={cn(
+          'template-visual-card template-geo-card template-locate-target',
+          snifferErrors.length > 0 && 'template-rule-issue',
+        )}
+      >
         {/* 卡片头部 */}
         <header className="template-visual-card-header template-geo-header">
           <div
@@ -218,6 +233,15 @@ export function SnifferSettingsPanel({
               <Radar className="size-4 text-purple-500" />
               <strong>流量嗅探 (Sniffer)</strong>
             </div>
+            {snifferErrors.length > 0 && (
+              <span
+                className="flex items-center gap-1 min-w-0 text-xs text-destructive"
+                title={snifferErrors.map((issue) => issue.message).join('\n')}
+              >
+                <CircleAlert className="size-3.5 shrink-0" />
+                <span className="truncate max-w-[200px] sm:max-w-[320px]">{snifferErrors[0].message}</span>
+              </span>
+            )}
           </div>
         </header>
 

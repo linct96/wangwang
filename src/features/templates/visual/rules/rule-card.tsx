@@ -435,9 +435,11 @@ export const RuleCard = memo(function RuleCard({
 
   return (
     <article
+      id={`template-rule-${rule.id}`}
+      tabIndex={-1}
       ref={ref}
       className={cn(
-        'template-rule-row',
+        'template-rule-row template-locate-target',
         isDragging && 'template-card-dragging',
         isMatch && 'template-rule-match-row',
         isAfterMatch && 'template-rule-unreachable',

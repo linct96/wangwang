@@ -1,37 +1,57 @@
 import { useState } from 'react'
 import { useSortable } from '@dnd-kit/react/sortable'
-import { Boxes, ChevronDown, Edit2, Eye, GripVertical, Network, Radio, Server, Trash2 } from 'lucide-react'
+import { Boxes, ChevronDown, CircleAlert, Edit2, Eye, GripVertical, Network, Radio, Server, Trash2 } from 'lucide-react'
 import { AppDialog, IconButton } from '@/components/app-primitives'
 import { Badge } from '@/components/ui/badge'
 import { SourceSlotTag } from '@/components/source-slot-tag'
 import { cn } from '@/lib/utils'
-import { memberLabel, type ProxyGroupDraft, type SourceSlotDraft } from '../model'
+import { memberLabel, type ProxyGroupDraft, type SourceSlotDraft, type VisualIssue } from '../model'
 import { GroupDialog } from './group-dialog'
 
 export function GroupCard({
   group,
   groups,
   sourceSlots,
+  issues = [],
   index,
+  forceExpandNonce,
   onSave,
   onDelete,
 }: {
   group: ProxyGroupDraft
   groups: ProxyGroupDraft[]
   sourceSlots: SourceSlotDraft[]
+  issues?: VisualIssue[]
   index: number
+  forceExpandNonce?: number
   onSave: (group: ProxyGroupDraft) => void
   onDelete: () => void
 }) {
   const [view, setView] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const [prevExpandNonce, setPrevExpandNonce] = useState(forceExpandNonce)
+  if (forceExpandNonce !== undefined && forceExpandNonce !== prevExpandNonce) {
+    setPrevExpandNonce(forceExpandNonce)
+    setExpanded(true)
+  }
   const { ref, handleRef, isDragging } = useSortable({
     id: group.id,
     index,
   })
+  const groupErrors = issues.filter((issue) => issue.level === 'error')
+  const hasError = groupErrors.length > 0
 
   return (
-    <article ref={ref} className={cn('template-visual-card', isDragging && 'template-card-dragging')}>
+    <article
+      id={`template-group-${group.id}`}
+      tabIndex={-1}
+      ref={ref}
+      className={cn(
+        'template-visual-card template-locate-target',
+        isDragging && 'template-card-dragging',
+        hasError && 'template-rule-issue',
+      )}
+    >
       <header className="template-visual-card-header">
         <div
           ref={handleRef}
@@ -57,10 +77,20 @@ export function GroupCard({
           <ChevronDown className={cn('template-collapse-icon', expanded && 'expanded')} />
           <strong>{group.name || '未命名代理组'}</strong>
           <Badge variant="secondary">{group.type}</Badge>
-          {!expanded && (
-            <span className="template-group-summary">
-              {group.kind === 'structured' ? `${group.members.length} 项引用` : 'RAW 配置'}
+          {groupErrors.length > 0 ? (
+            <span
+              className="flex items-center gap-1 min-w-0 text-xs text-destructive"
+              title={groupErrors.map((issue) => issue.message).join('\n')}
+            >
+              <CircleAlert className="size-3.5 shrink-0" />
+              <span className="truncate max-w-[200px] sm:max-w-[320px]">{groupErrors[0].message}</span>
             </span>
+          ) : (
+            !expanded && (
+              <span className="template-group-summary">
+                {group.kind === 'structured' ? `${group.members.length} 项引用` : 'RAW 配置'}
+              </span>
+            )
           )}
         </div>
         <div className="template-visual-card-actions" onClick={(e) => e.stopPropagation()}>
@@ -95,6 +125,16 @@ export function GroupCard({
 
       {expanded && (
         <div className="template-group-expanded">
+          {groupErrors.length > 0 && (
+            <div className="flex flex-col gap-1 text-xs text-destructive">
+              {groupErrors.map((issue, issueIndex) => (
+                <p key={`${issue.code}-${issueIndex}`} className="flex items-center gap-1.5">
+                  <CircleAlert className="size-3.5 shrink-0" />
+                  <span>{issue.message}</span>
+                </p>
+              ))}
+            </div>
+          )}
           {group.kind === 'raw' ? (
             <div className="template-group-raw-info">
               <p className="muted">当前版本不支持可视化修改，请使用 YAML 编辑。</p>

@@ -7,12 +7,16 @@ import { ProviderCard } from './provider-card'
 export function ProviderList({
   draft,
   issues,
+  locateProviderId,
+  locateNonce,
   onChange,
   onDelete,
   onUse,
 }: {
   draft: VisualTemplateDraft
   issues: VisualIssue[]
+  locateProviderId?: string
+  locateNonce?: number
   onChange: (providers: RuleProviderDraft[], meta?: VisualChangeMeta) => void
   onDelete: (provider: RuleProviderDraft) => void
   onUse: (provider: RuleProviderDraft) => void
@@ -42,6 +46,7 @@ export function ProviderList({
             groups={draft.groups}
             references={ruleProviderReferences(draft, provider.id).length}
             issues={issues.filter((issue) => issue.providerId === provider.id)}
+            forceExpandNonce={locateProviderId === provider.id ? locateNonce : undefined}
             onSave={(next) => onChange(draft.ruleProviders.map((item) => (item.id === provider.id ? next : item)))}
             onDelete={() => onDelete(provider)}
             onUse={() => onUse(provider)}

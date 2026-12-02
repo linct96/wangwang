@@ -14,6 +14,7 @@ export function SlotCard({
   index,
   issues,
   typeLocked = false,
+  forceExpandNonce,
   onSave,
   onDelete,
 }: {
@@ -23,10 +24,16 @@ export function SlotCard({
   index: number
   issues: VisualIssue[]
   typeLocked?: boolean
+  forceExpandNonce?: number
   onSave: (slot: SourceSlotDraft) => void
   onDelete: () => void
 }) {
   const [expanded, setExpanded] = useState(false)
+  const [prevExpandNonce, setPrevExpandNonce] = useState(forceExpandNonce)
+  if (forceExpandNonce !== undefined && forceExpandNonce !== prevExpandNonce) {
+    setPrevExpandNonce(forceExpandNonce)
+    setExpanded(true)
+  }
   const { ref, handleRef, isDragging } = useSortable({
     id: slot.key,
     index,
@@ -38,13 +45,20 @@ export function SlotCard({
       group.members.some((member) => member.kind === 'source-slot' && member.slotKey === slot.key),
   )
 
-  const slotIssues = issues.filter((issue) => issue.slotKey === slot.key && issue.code !== 'SLOT_UNUSED')
-  const hasError = slotIssues.some((issue) => issue.level === 'error')
+  const slotIssues = issues.filter((issue) => issue.slotKey === slot.key)
+  const slotErrors = slotIssues.filter((issue) => issue.level === 'error')
+  const hasError = slotErrors.length > 0
 
   return (
     <article
+      id={`template-slot-${slot.key}`}
+      tabIndex={-1}
       ref={ref}
-      className={cn('template-visual-card', isDragging && 'template-card-dragging', hasError && 'template-rule-issue')}
+      className={cn(
+        'template-visual-card template-locate-target',
+        isDragging && 'template-card-dragging',
+        hasError && 'template-rule-issue',
+      )}
     >
       <header className="template-visual-card-header">
         <div
@@ -76,13 +90,16 @@ export function SlotCard({
             <strong className="truncate">{slot.name || '未命名槽位'}</strong>
             <Badge variant="secondary">{slot.type === 'subscription' ? 'use' : 'proxies'}</Badge>
           </div>
-          {slotIssues.length > 0 && (
-            <span className="flex items-center gap-1 text-xs text-destructive">
+          {slotErrors.length > 0 && (
+            <span
+              className="flex items-center gap-1 text-xs text-destructive"
+              title={slotErrors.map((issue) => issue.message).join('\n')}
+            >
               <CircleAlert className="size-3.5 shrink-0" />
-              <span className="truncate max-w-[200px] sm:max-w-[320px]">{slotIssues[0].message}</span>
+              <span className="truncate max-w-[200px] sm:max-w-[320px]">{slotErrors[0].message}</span>
             </span>
           )}
-          {!expanded && (
+          {!expanded && slotErrors.length === 0 && (
             <span className="template-group-summary">
               {referencingGroups.length > 0 ? `${referencingGroups.length} 个代理组引用` : '未被代理组引用'}
             </span>

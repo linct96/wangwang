@@ -1,16 +1,22 @@
 import { DragDropProvider } from '@dnd-kit/react'
 import { isSortableOperation } from '@dnd-kit/react/sortable'
-import type { ProxyGroupDraft, SourceSlotDraft, VisualChangeMeta } from '../model'
+import type { ProxyGroupDraft, SourceSlotDraft, VisualChangeMeta, VisualIssue } from '../model'
 import { GroupCard } from './group-card'
 
 export function GroupList({
   groups,
   sourceSlots,
+  issues = [],
+  locateGroupId,
+  locateNonce,
   onChange,
   onDelete,
 }: {
   groups: ProxyGroupDraft[]
   sourceSlots: SourceSlotDraft[]
+  issues?: VisualIssue[]
+  locateGroupId?: string
+  locateNonce?: number
   onChange: (groups: ProxyGroupDraft[], meta?: VisualChangeMeta) => void
   onDelete: (group: ProxyGroupDraft) => void
 }) {
@@ -36,6 +42,8 @@ export function GroupList({
             group={group}
             groups={groups}
             sourceSlots={sourceSlots}
+            issues={issues.filter((issue) => issue.groupId === group.id)}
+            forceExpandNonce={locateGroupId === group.id ? locateNonce : undefined}
             onSave={(next) => onChange(groups.map((item) => (item.id === group.id ? next : item)))}
             onDelete={() => onDelete(group)}
           />

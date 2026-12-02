@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, ChevronUp, CircleAlert, Copy, RefreshCw, Upload, WandSparkles, X } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, ChevronUp, CircleAlert, Copy, RefreshCw, Upload, WandSparkles, X } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/api/client'
@@ -9,7 +9,7 @@ import type { TemplateDetail } from '@/api/types'
 import { AppConfirmDialog, IconButton, PageState } from '@/components/app-primitives'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Field, FieldLabel } from '@/components/ui/field'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
@@ -17,9 +17,9 @@ import { formatYaml } from '@/lib/yaml-editor'
 import { TemplatePreview } from './template-preview'
 import { Segmented } from '@/components/ui/segmented'
 import { applyVisualTemplate, inferSourceSlots, parseVisualTemplate } from './visual/yaml-adapter'
-import { validateVisualDraft } from './visual/validation'
-import { VisualTemplateEditor } from './visual/visual-editor'
-import type { VisualChangeMeta, VisualTemplateDraft } from './visual/model'
+import { validateVisualDraft, visualIssueKey } from './visual/validation'
+import { VisualTemplateEditor, type VisualLocateTarget } from './visual/visual-editor'
+import type { VisualChangeMeta, VisualIssue, VisualTemplateDraft } from './visual/model'
 import { inferGeoSource } from './visual/rules/geo-catalog'
 import '@/styles/templates.css'
 
@@ -47,11 +47,40 @@ export function EditTemplatePage() {
   return <TemplateEditor key={id} id={id} />
 }
 
+function issueCategory(issue: VisualIssue) {
+  if (issue.geoField) return 'GEO'
+  if (issue.snifferField) return '嗅探'
+  if (issue.slotKey || issue.code === 'SLOT_COUNT') return '槽位'
+  if (issue.groupId) return '代理组'
+  if (issue.providerId) return '数据源'
+  if (issue.ruleId) return '规则'
+  return '配置'
+}
+
+function findVisualIssueElement(issue: VisualIssue) {
+  const section = (name: string) => document.getElementById(`template-section-${name}`)
+  if (issue.geoField) return section('geo')
+  if (issue.snifferField) return section('sniffer')
+  if (issue.slotKey) return document.getElementById(`template-slot-${issue.slotKey}`) ?? section('slots')
+  if (issue.code === 'SLOT_COUNT') return section('slots')
+  if (issue.groupId) return document.getElementById(`template-group-${issue.groupId}`) ?? section('groups')
+  if (issue.providerId) return document.getElementById(`template-provider-${issue.providerId}`) ?? section('providers')
+  if (issue.ruleId) return document.getElementById(`template-rule-${issue.ruleId}`) ?? section('rules')
+  return null
+}
+
+function scrollToEditorField(element: HTMLElement, block: ScrollLogicalPosition) {
+  const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+  element.scrollIntoView({ behavior, block })
+}
+
 function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSource }) {
   const navigate = useNavigate()
   const { resolvedTheme } = useTheme()
   const errorTitleId = useId()
+  const nameErrorId = useId()
   const [name, setName] = useState('')
+  const [nameError, setNameError] = useState('')
   const [boundSlotKeys, setBoundSlotKeys] = useState<string[]>([])
   const [description, setDescription] = useState('')
   const [yaml, setYaml] = useState(source === 'blank' ? blankTemplate : '')
@@ -60,6 +89,9 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [errorOpen, setErrorOpen] = useState(false)
+  const [locateTarget, setLocateTarget] = useState<(VisualLocateTarget & { focus: boolean }) | null>(null)
+  const locateNonceRef = useRef(0)
+  const highlightCleanupRef = useRef<(() => void) | null>(null)
   const [slotLockMessage, setSlotLockMessage] = useState('')
   const [duplicateError, setDuplicateError] = useState('')
 
@@ -71,6 +103,11 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
   function clearError() {
     setError('')
     setErrorOpen(false)
+  }
+
+  function locateVisualIssue(issue: VisualIssue, focus = false) {
+    locateNonceRef.current += 1
+    setLocateTarget({ nonce: locateNonceRef.current, issue, focus })
   }
   const initialMode = source === 'import' ? 'yaml' : 'visual'
   const initialSourceSlots = source === 'blank' ? blankSourceSlots : []
@@ -148,8 +185,53 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
     return nextYaml
   }
 
+  const activeVisualErrors = useMemo(
+    () => (mode === 'visual' ? visualIssues.filter((issue) => issue.level === 'error') : []),
+    [mode, visualIssues],
+  )
+  const totalFooterErrors = (error ? 1 : 0) + activeVisualErrors.length
+  const [prevTotalFooterErrors, setPrevTotalFooterErrors] = useState(totalFooterErrors)
+  if (totalFooterErrors !== prevTotalFooterErrors) {
+    setPrevTotalFooterErrors(totalFooterErrors)
+    if (totalFooterErrors === 0 && errorOpen) setErrorOpen(false)
+  }
+
+  const footerSummary = error
+    ? activeVisualErrors.length > 0
+      ? `${totalFooterErrors} 项错误 · ${error}`
+      : error
+    : activeVisualErrors.length === 1
+      ? activeVisualErrors[0].message
+      : activeVisualErrors.length > 1
+        ? `${activeVisualErrors.length} 项配置错误 · ${activeVisualErrors[0].message}`
+        : ''
+
+  useEffect(() => {
+    if (!locateTarget) return
+    const element = findVisualIssueElement(locateTarget.issue)
+    if (!element) return
+
+    highlightCleanupRef.current?.()
+    if (locateTarget.focus) element.focus({ preventScroll: true })
+    scrollToEditorField(element, 'start')
+    element.classList.remove('template-locate-highlight')
+    void element.offsetWidth
+    element.classList.add('template-locate-highlight')
+
+    const timer = window.setTimeout(() => {
+      element.classList.remove('template-locate-highlight')
+      highlightCleanupRef.current = null
+    }, 1600)
+
+    highlightCleanupRef.current = () => {
+      window.clearTimeout(timer)
+      element.classList.remove('template-locate-highlight')
+    }
+  }, [locateTarget])
+
   useEffect(
     () => () => {
+      highlightCleanupRef.current?.()
       const pending = pendingValidationRef.current
       if (!pending) return
       if (pending.type === 'idle') window.cancelIdleCallback(pending.id)
@@ -265,7 +347,11 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
     setYaml(nextYaml)
     setVisualDraft(null)
     setMode('yaml')
-    if (!name) setName(file.name.replace(/\.ya?ml$/i, ''))
+    if (!name.trim()) {
+      const importedName = file.name.replace(/\.ya?ml$/i, '')
+      setName(importedName)
+      if (importedName.trim()) setNameError('')
+    }
     clearError()
   }
 
@@ -295,9 +381,49 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
     }
   }
 
-  async function save(event: FormEvent) {
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (loading || loadError || busy || slotLockMessage) return
+
+    if (!name.trim()) {
+      setNameError('请输入模板名称')
+      showError('请输入模板名称')
+      const input = document.getElementById('template-name')
+      if (input) {
+        scrollToEditorField(input, 'center')
+        input.focus({ preventScroll: true })
+      }
+      return
+    }
+
+    if (mode === 'visual') {
+      // An incomplete number can also have an empty value, but is not an intentional clear.
+      const interval = event.currentTarget.elements.namedItem('geo-update-interval')
+      if (interval instanceof HTMLInputElement && interval.validity.badInput) {
+        showError('GEO 更新间隔必须是大于 0 的整数小时')
+        scrollToEditorField(interval, 'center')
+        interval.focus({ preventScroll: true })
+        return
+      }
+
+      let currentErrors = activeVisualErrors
+      if (pendingValidationRef.current && visualDraftRef.current) {
+        cancelScheduledValidation()
+        const nextIssues = validateVisualDraft(visualDraftRef.current)
+        setVisualIssues(nextIssues)
+        currentErrors = nextIssues.filter((issue) => issue.level === 'error')
+      }
+      if (currentErrors.length > 0) {
+        setError('')
+        setErrorOpen(true)
+        locateVisualIssue(currentErrors[0])
+        return
+      }
+    } else if (!yamlRef.current.trim()) {
+      showError('模板 YAML 不能为空')
+      return
+    }
+
     setBusy('save')
     clearError()
     try {
@@ -350,19 +476,29 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
       </div>
       <PageState loading={loading} error={loadError} />
       {!loading && !loadError && (
-        <form className="template-editor-layout" onSubmit={save}>
+        <form className="template-editor-layout" noValidate onSubmit={save}>
           <section className="template-editor-main">
             <div className="template-info-card">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <Field>
+                <Field data-invalid={Boolean(nameError)}>
                   <FieldLabel htmlFor="template-name">名称</FieldLabel>
                   <Input
                     id="template-name"
                     value={name}
                     maxLength={60}
                     placeholder="例如：我的分流规则模板"
-                    onChange={(event) => setName(event.target.value)}
+                    aria-invalid={Boolean(nameError)}
+                    aria-describedby={nameError ? nameErrorId : undefined}
+                    onChange={(event) => {
+                      const next = event.target.value
+                      setName(next)
+                      if (next.trim()) {
+                        if (nameError) setNameError('')
+                        if (error === '请输入模板名称') clearError()
+                      }
+                    }}
                   />
+                  {nameError && <FieldError id={nameErrorId}>{nameError}</FieldError>}
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="template-description">描述（可选）</FieldLabel>
@@ -443,6 +579,7 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
                   draft={visualDraft}
                   issues={visualIssues}
                   boundSlotKeys={boundSlotKeys}
+                  locateTarget={locateTarget}
                   onChange={updateVisualDraft}
                   geoProvider={(type) => inferGeoSource(visualDraft.geo, type).provider}
                   customGeo={
@@ -459,17 +596,23 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
 
           <div className="template-sticky-footer">
             <div className="template-sticky-footer-inner">
-              {error && (
+              {totalFooterErrors > 0 && (
                 <div className="template-footer-error" role="alert">
-                  <Popover open={errorOpen} onOpenChange={setErrorOpen}>
+                  <Popover
+                    open={errorOpen}
+                    onOpenChange={(open) => {
+                      if (open) setLocateTarget(null)
+                      setErrorOpen(open)
+                    }}
+                  >
                     <PopoverTrigger
                       type="button"
                       className="template-footer-error-trigger"
-                      title={error}
-                      aria-label={`查看完整错误信息：${error}`}
+                      title={footerSummary}
+                      aria-label={`查看错误详情：${footerSummary}`}
                     >
                       <CircleAlert className="size-4 shrink-0" />
-                      <span className="truncate text-card-foreground">{error}</span>
+                      <span className="truncate text-card-foreground">{footerSummary}</span>
                       <ChevronUp
                         className={cn('size-3.5 shrink-0 opacity-70 transition-transform', errorOpen && 'rotate-180')}
                       />
@@ -479,29 +622,36 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
                       align="start"
                       sideOffset={10}
                       aria-labelledby={errorTitleId}
-                      className="w-[min(32rem,calc(100vw-2rem))] gap-0 p-0"
+                      finalFocus={!locateTarget?.focus}
+                      className="max-h-(--available-height) w-[min(32rem,calc(100vw-2rem))] max-w-(--available-width) gap-0 p-0"
                     >
-                      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+                      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
                         <div className="flex items-center gap-1.5 text-sm font-medium text-destructive">
                           <CircleAlert className="size-4 shrink-0" />
-                          <span id={errorTitleId}>错误详情</span>
+                          <span id={errorTitleId}>
+                            {error && activeVisualErrors.length === 0
+                              ? '错误详情'
+                              : `待修复问题 (${totalFooterErrors})`}
+                          </span>
                         </div>
                         <div className="flex items-center gap-1">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            title="复制错误信息"
-                            aria-label="复制错误信息"
-                            onClick={() =>
-                              void navigator.clipboard.writeText(error).then(
-                                () => toast.success('错误信息已复制'),
-                                () => toast.error('复制失败'),
-                              )
-                            }
-                          >
-                            <Copy className="size-3.5" />
-                          </Button>
+                          {error && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              title="复制错误信息"
+                              aria-label="复制错误信息"
+                              onClick={() =>
+                                void navigator.clipboard.writeText(error).then(
+                                  () => toast.success('错误信息已复制'),
+                                  () => toast.error('复制失败'),
+                                )
+                              }
+                            >
+                              <Copy className="size-3.5" />
+                            </Button>
+                          )}
                           <Button
                             type="button"
                             variant="ghost"
@@ -514,20 +664,52 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
                           </Button>
                         </div>
                       </div>
-                      <div className="max-h-60 overflow-y-auto px-3 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words text-destructive">
-                        {error}
+                      <div className="max-h-72 min-h-0 overflow-y-auto overscroll-contain">
+                        {error && (
+                          <div
+                            className={cn(
+                              'px-3 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words text-destructive',
+                              activeVisualErrors.length > 0 && 'border-b border-border',
+                            )}
+                          >
+                            {error}
+                          </div>
+                        )}
+                        {activeVisualErrors.length > 0 && (
+                          <div className="divide-y divide-border/60">
+                            {activeVisualErrors.map((issue) => (
+                              <button
+                                key={visualIssueKey(issue)}
+                                type="button"
+                                className="template-footer-issue-item"
+                                onClick={() => {
+                                  setErrorOpen(false)
+                                  locateVisualIssue(issue, true)
+                                }}
+                              >
+                                <span className="template-footer-issue-badge">{issueCategory(issue)}</span>
+                                <span className="min-w-0 flex-1 text-left wrap-anywhere text-card-foreground">
+                                  {issue.message}
+                                </span>
+                                <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground" />
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </PopoverContent>
                   </Popover>
-                  <button
-                    type="button"
-                    className="template-footer-error-close"
-                    title="关闭错误提示"
-                    aria-label="关闭错误提示"
-                    onClick={clearError}
-                  >
-                    <X className="size-3.5" />
-                  </button>
+                  {error && activeVisualErrors.length === 0 && (
+                    <button
+                      type="button"
+                      className="template-footer-error-close"
+                      title="关闭错误提示"
+                      aria-label="关闭错误提示"
+                      onClick={clearError}
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -551,16 +733,7 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
                   {busy === 'validate' && <RefreshCw data-icon="inline-start" className="spin size-4" />}
                   {busy === 'validate' ? '正在校验...' : '校验语法'}
                 </Button>
-                <Button
-                  type="submit"
-                  disabled={
-                    Boolean(busy) ||
-                    !name.trim() ||
-                    !yaml.trim() ||
-                    (mode === 'visual' && visualIssues.some((issue) => issue.level === 'error'))
-                  }
-                  className="h-9 px-5 font-medium shadow-sm"
-                >
+                <Button type="submit" disabled={Boolean(busy)} className="h-9 px-5 font-medium shadow-sm">
                   {busy === 'save' && <RefreshCw data-icon="inline-start" className="spin size-4" />}
                   {busy === 'save' ? '正在保存...' : id ? '保存模板' : '创建模板'}
                 </Button>

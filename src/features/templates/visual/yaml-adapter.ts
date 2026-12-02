@@ -449,17 +449,16 @@ export function parseVisualTemplate(yamlText: string, sourceSlots: SourceSlotDra
   const sniffer = parseSnifferSettings(root)
   const slotKeys = new Set(sourceSlots.map(({ key }) => key))
   const groupIds = new Map<string, string>()
-  rows.forEach((row, index) => {
-    if (!object(row) || typeof row.name !== 'string' || typeof row.type !== 'string')
+  const groupRows = rows.map((value, index) => {
+    if (!object(value) || typeof value.name !== 'string' || typeof value.type !== 'string')
       throw new Error(`第 ${index + 1} 个代理组缺少合法的 name 或 type`)
-    groupIds.set(row.name, runtimeId('group', index))
+    const { name, type } = value
+    const id = runtimeId('group', index)
+    groupIds.set(name, id)
+    return { id, name, type, value }
   })
 
-  const groups: ProxyGroupDraft[] = rows.map((row) => {
-    const value = row as Record<string, unknown>
-    const id = groupIds.get(value.name as string)!
-    const name = value.name as string
-    const type = value.type as string
+  const groups: ProxyGroupDraft[] = groupRows.map(({ id, name, type, value }) => {
     if (!GROUP_TYPES.has(type as SupportedProxyGroupType)) return { kind: 'raw', id, name, type, raw: value }
     if (
       value.proxies !== undefined &&

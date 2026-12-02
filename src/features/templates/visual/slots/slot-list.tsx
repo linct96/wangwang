@@ -8,6 +8,8 @@ export function SlotList({
   groups,
   issues,
   boundSlotKeys = [],
+  locateSlotKey,
+  locateNonce,
   onChange,
   onSave,
   onDelete,
@@ -16,6 +18,8 @@ export function SlotList({
   groups: ProxyGroupDraft[]
   issues: VisualIssue[]
   boundSlotKeys?: string[]
+  locateSlotKey?: string
+  locateNonce?: number
   onChange: (slots: SourceSlotDraft[], meta?: VisualChangeMeta) => void
   onSave: (slot: SourceSlotDraft) => void
   onDelete: (slot: SourceSlotDraft) => void
@@ -53,6 +57,7 @@ export function SlotList({
             groups={groups}
             issues={issues}
             typeLocked={boundSlotKeys.includes(slot.key)}
+            forceExpandNonce={locateSlotKey === slot.key ? locateNonce : undefined}
             onSave={onSave}
             onDelete={() => onDelete(slot)}
           />
