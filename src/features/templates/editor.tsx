@@ -1,7 +1,7 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, RefreshCw, Upload, WandSparkles } from 'lucide-react'
+import { ArrowLeft, ChevronUp, CircleAlert, Copy, RefreshCw, Upload, WandSparkles, X } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/api/client'
@@ -11,6 +11,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { cn } from '@/lib/utils'
 import { formatYaml } from '@/lib/yaml-editor'
 import { TemplatePreview } from './template-preview'
 import { Segmented } from '@/components/ui/segmented'
@@ -48,6 +50,7 @@ export function EditTemplatePage() {
 function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSource }) {
   const navigate = useNavigate()
   const { resolvedTheme } = useTheme()
+  const errorTitleId = useId()
   const [name, setName] = useState('')
   const [boundSlotKeys, setBoundSlotKeys] = useState<string[]>([])
   const [description, setDescription] = useState('')
@@ -56,8 +59,19 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
   const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const [errorOpen, setErrorOpen] = useState(false)
   const [slotLockMessage, setSlotLockMessage] = useState('')
   const [duplicateError, setDuplicateError] = useState('')
+
+  function showError(message: string) {
+    setError(message)
+    setErrorOpen(false)
+  }
+
+  function clearError() {
+    setError('')
+    setErrorOpen(false)
+  }
   const initialMode = source === 'import' ? 'yaml' : 'visual'
   const initialSourceSlots = source === 'blank' ? blankSourceSlots : []
   const [mode, setMode] = useState<'visual' | 'yaml'>(initialMode)
@@ -172,6 +186,7 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
           setMode('yaml')
         }
         setError('')
+        setErrorOpen(false)
       })
       .catch((reason) => {
         if (!controller.signal.aborted) setLoadError(reason instanceof Error ? reason.message : '模板加载失败')
@@ -190,9 +205,9 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
       setVisualDraft(result.draft)
       setVisualIssues(validateVisualDraft(result.draft, result.warnings))
       setMode('visual')
-      setError('')
+      clearError()
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '无法进入可视化编辑')
+      showError(reason instanceof Error ? reason.message : '无法进入可视化编辑')
     }
   }
 
@@ -200,9 +215,9 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
     try {
       materializeVisualYaml()
       setMode('yaml')
-      setError('')
+      clearError()
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '可视化更新失败')
+      showError(reason instanceof Error ? reason.message : '可视化更新失败')
     }
   }
 
@@ -213,7 +228,7 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
       visualDraftRef.current = nextDraft
       setVisualDraft(nextDraft)
       scheduleVisualValidation(nextDraft)
-      setError('')
+      clearError()
       return
     }
 
@@ -228,9 +243,9 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
       setVisualDraft(nextDraft)
       setVisualIssues(validateVisualDraft(nextDraft))
       setYaml(nextYaml)
-      setError('')
+      clearError()
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '可视化更新失败')
+      showError(reason instanceof Error ? reason.message : '可视化更新失败')
     }
   }
 
@@ -238,7 +253,7 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
     const file = event.target.files?.[0]
     if (!file) return
     if (file.size > 1024 * 1024) {
-      setError('模板 YAML 超过 1 MiB')
+      showError('模板 YAML 超过 1 MiB')
       return
     }
     const nextYaml = await file.text()
@@ -251,12 +266,12 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
     setVisualDraft(null)
     setMode('yaml')
     if (!name) setName(file.name.replace(/\.ya?ml$/i, ''))
-    setError('')
+    clearError()
   }
 
   async function validate() {
     setBusy('validate')
-    setError('')
+    clearError()
     try {
       const yamlToValidate = mode === 'visual' ? materializeVisualYaml() : yamlRef.current
       await api('/templates/validate', {
@@ -265,7 +280,7 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
       })
       toast.success('模板校验通过')
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '模板校验失败')
+      showError(reason instanceof Error ? reason.message : '模板校验失败')
     } finally {
       setBusy('')
     }
@@ -284,7 +299,7 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
     event.preventDefault()
     if (loading || loadError || busy || slotLockMessage) return
     setBusy('save')
-    setError('')
+    clearError()
     try {
       const result = await api<TemplateDetail | { template: TemplateDetail; jobIds: string[] }>(
         id ? `/templates/${id}` : '/templates',
@@ -298,7 +313,7 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
         setDuplicateError('')
         setSlotLockMessage(reason.message)
       } else {
-        setError(reason instanceof Error ? reason.message : '模板保存失败')
+        showError(reason instanceof Error ? reason.message : '模板保存失败')
       }
     } finally {
       setBusy('')
@@ -437,12 +452,6 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
                 />
               )
             )}
-
-            {error && (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
           </section>
           <aside className="template-editor-preview">
             <TemplatePreview className="h-full" yaml={previewYaml} sourceSlots={sourceSlots} />
@@ -450,7 +459,79 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
 
           <div className="template-sticky-footer">
             <div className="template-sticky-footer-inner">
-              <div className="flex items-center gap-3">
+              {error && (
+                <div className="template-footer-error" role="alert">
+                  <Popover open={errorOpen} onOpenChange={setErrorOpen}>
+                    <PopoverTrigger
+                      type="button"
+                      className="template-footer-error-trigger"
+                      title={error}
+                      aria-label={`查看完整错误信息：${error}`}
+                    >
+                      <CircleAlert className="size-4 shrink-0" />
+                      <span className="truncate text-card-foreground">{error}</span>
+                      <ChevronUp
+                        className={cn('size-3.5 shrink-0 opacity-70 transition-transform', errorOpen && 'rotate-180')}
+                      />
+                    </PopoverTrigger>
+                    <PopoverContent
+                      side="top"
+                      align="start"
+                      sideOffset={10}
+                      aria-labelledby={errorTitleId}
+                      className="w-[min(32rem,calc(100vw-2rem))] gap-0 p-0"
+                    >
+                      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+                        <div className="flex items-center gap-1.5 text-sm font-medium text-destructive">
+                          <CircleAlert className="size-4 shrink-0" />
+                          <span id={errorTitleId}>错误详情</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            title="复制错误信息"
+                            aria-label="复制错误信息"
+                            onClick={() =>
+                              void navigator.clipboard.writeText(error).then(
+                                () => toast.success('错误信息已复制'),
+                                () => toast.error('复制失败'),
+                              )
+                            }
+                          >
+                            <Copy className="size-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            title="收起详情"
+                            aria-label="收起详情"
+                            onClick={() => setErrorOpen(false)}
+                          >
+                            <X className="size-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="max-h-60 overflow-y-auto px-3 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words text-destructive">
+                        {error}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                  <button
+                    type="button"
+                    className="template-footer-error-close"
+                    title="关闭错误提示"
+                    aria-label="关闭错误提示"
+                    onClick={clearError}
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <div className="template-sticky-footer-actions">
                 <Button
                   type="button"
                   variant="ghost"
