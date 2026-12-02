@@ -926,11 +926,11 @@ function ProfileEditor({ id, initialTemplateId }: { id?: string; initialTemplate
                       >
                         {phase !== 'idle' && <RefreshCw data-icon="inline-start" className="spin size-4" />}
                         {phase === 'generating'
-                          ? '正在生成配置...'
+                          ? '正在生成配置'
                           : phase === 'saving'
                             ? id
-                              ? '正在保存...'
-                              : '正在创建...'
+                              ? '正在保存'
+                              : '正在创建'
                             : id
                               ? '保存并生成'
                               : '创建并生成'}

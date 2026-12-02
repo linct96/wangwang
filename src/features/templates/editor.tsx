@@ -731,11 +731,11 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
                   className="h-9 px-4"
                 >
                   {busy === 'validate' && <RefreshCw data-icon="inline-start" className="spin size-4" />}
-                  {busy === 'validate' ? '正在校验...' : '校验语法'}
+                  {busy === 'validate' ? '正在校验' : '校验语法'}
                 </Button>
                 <Button type="submit" disabled={Boolean(busy)} className="h-9 px-5 font-medium shadow-sm">
                   {busy === 'save' && <RefreshCw data-icon="inline-start" className="spin size-4" />}
-                  {busy === 'save' ? '正在保存...' : id ? '保存模板' : '创建模板'}
+                  {busy === 'save' ? '正在保存' : id ? '保存模板' : '创建模板'}
                 </Button>
               </div>
             </div>
@@ -746,7 +746,7 @@ function TemplateEditor({ id, source }: { id?: string; source?: NewTemplateSourc
         <AppConfirmDialog
           title={slotLockMessage}
           description="将用当前编辑内容创建新模板，包括尚未保存的修改。原模板及使用它的配置不受影响。"
-          confirmLabel={busy === 'duplicate' ? '正在创建…' : '复制并创建新模板'}
+          confirmLabel={busy === 'duplicate' ? '正在创建' : '复制并创建新模板'}
           confirmVariant="default"
           busy={busy === 'duplicate'}
           onClose={() => setSlotLockMessage('')}

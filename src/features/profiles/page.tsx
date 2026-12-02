@@ -168,7 +168,7 @@ export function ProfilesPage() {
                                   onClick={() => void triggerCompile(profile.id)}
                                 >
                                   <RefreshCw className={cn('size-4 mr-2', isCompiling && 'spin')} />
-                                  {isCompiling ? '正在生成...' : '重新生成'}
+                                  {isCompiling ? '正在生成' : '重新生成'}
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem variant="destructive" onClick={() => setDeleting(profile)}>
