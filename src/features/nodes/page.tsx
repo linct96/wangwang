@@ -412,14 +412,16 @@ export function NodesPage() {
                 return (
                   <TableRow key={node.id} data-state={isSelected ? 'selected' : undefined}>
                     <TableCell className="checkbox">
-                      <Checkbox
-                        aria-label={`选择 ${node.name}`}
-                        checked={isSelected}
-                        onClick={(event) => {
-                          shiftPressedRef.current = event.shiftKey
-                        }}
-                        onCheckedChange={(checked) => toggleRowSelection(node.id, Boolean(checked))}
-                      />
+                      <div className="checkbox-cell">
+                        <Checkbox
+                          aria-label={`选择 ${node.name}`}
+                          checked={isSelected}
+                          onClick={(event) => {
+                            shiftPressedRef.current = event.shiftKey
+                          }}
+                          onCheckedChange={(checked) => toggleRowSelection(node.id, Boolean(checked))}
+                        />
+                      </div>
                     </TableCell>
                     <TableCell>
                       <div className="node-name">

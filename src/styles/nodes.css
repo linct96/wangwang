@@ -37,17 +37,25 @@
   .actions > * + * {
     margin-left: 4px;
   }
-  .checkbox {
-    width: 56px;
-    text-align: center;
+  th.checkbox,
+  td.checkbox {
+    width: 58px;
+    min-width: 58px;
+    padding-left: 14px;
+    padding-right: 4px;
+    text-align: left;
+  }
+  .checkbox-header,
+  .checkbox-cell {
+    display: flex;
+    align-items: center;
   }
   .checkbox-header {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
+    gap: 4px;
   }
   .checkbox-menu-trigger {
+    position: relative;
+    z-index: 1;
     width: 20px;
     height: 20px;
     padding: 0;
