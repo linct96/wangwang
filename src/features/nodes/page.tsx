@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Copy, Eye, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronLeft, ChevronRight, Copy, Eye, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { useApi } from '@/api/use-api'
@@ -9,44 +9,121 @@ import { AddNodeDialog, NodeDialog, NodePreviewDialog } from './node-dialogs'
 import '@/styles/nodes.css'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
 
 export function NodesPage() {
   const [query, setQuery] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
+  const [management, setManagement] = useState('')
   const [protocol, setProtocol] = useState('')
   const [enabled, setEnabled] = useState('')
   const [tagId, setTagId] = useState('')
   const [page, setPage] = useState(1)
   const { data: tagOptions = [], reload: reloadTags } = useApi<TagOption[]>('/tags')
   const { data, error, loading, reload } = useApi<{ items: NodeItem[]; total: number; page: number; pageSize: number }>(
-    `/nodes?page=${page}&pageSize=50&protocol=${protocol}&enabled=${enabled}&tagId=${tagId}&q=${encodeURIComponent(query.trim())}`,
+    `/nodes?page=${page}&pageSize=50&management=${management}&protocol=${protocol}&enabled=${enabled}&tagId=${tagId}&q=${encodeURIComponent(query.trim())}`,
   )
   const [selected, setSelected] = useState<string[]>([])
+  const lastSelectedIdRef = useRef<string | null>(null)
+  const shiftPressedRef = useRef(false)
   const [adding, setAdding] = useState(false)
   const [previewing, setPreviewing] = useState<NodeItem>()
   const [editing, setEditing] = useState<NodeItem>()
   const [deleting, setDeleting] = useState<NodeItem>()
   const [deletingBatch, setDeletingBatch] = useState<NodeItem[]>()
+  const [batchBusy, setBatchBusy] = useState(false)
   const [deletingBusy, setDeletingBusy] = useState(false)
   const initialLoading = loading && !data
-  const selectedNodes = data?.items.filter((item) => selected.includes(item.id)) || []
+  const pageItems = data?.items || []
+  const selectedSet = new Set(selected)
+  const selectedNodes = pageItems.filter((item) => selectedSet.has(item.id))
   const deletableSelected = selectedNodes.filter((item) => item.canDelete)
-  const deletingBatchCount = deletingBatch?.filter((item) => item.canDelete).length || 0
+  const pageManualItems = pageItems.filter((item) => item.canDelete)
+  const allPageSelected = pageItems.length > 0 && selectedNodes.length === pageItems.length
+  const somePageSelected = selectedNodes.length > 0 && selectedNodes.length < pageItems.length
+  const deletingBatchManual = deletingBatch?.filter((item) => item.canDelete) || []
+  const deletingBatchCount = deletingBatchManual.length
   const deletingBatchSkipped = (deletingBatch?.length || 0) - deletingBatchCount
   const pages = Math.max(1, Math.ceil((data?.total || 0) / 50))
+  const selectionSummary =
+    deletableSelected.length === selectedNodes.length
+      ? '均为手动节点'
+      : deletableSelected.length === 0
+        ? '均为订阅节点'
+        : `其中 ${deletableSelected.length} 个可删`
+
+  function clearSelection() {
+    setSelected([])
+    lastSelectedIdRef.current = null
+  }
+
+  function toggleRowSelection(nodeId: string, checked: boolean) {
+    const useRange = shiftPressedRef.current && lastSelectedIdRef.current !== null
+    shiftPressedRef.current = false
+    if (useRange && lastSelectedIdRef.current) {
+      const start = pageItems.findIndex((item) => item.id === lastSelectedIdRef.current)
+      const end = pageItems.findIndex((item) => item.id === nodeId)
+      if (start !== -1 && end !== -1) {
+        const [from, to] = start < end ? [start, end] : [end, start]
+        const rangeIds = pageItems.slice(from, to + 1).map((item) => item.id)
+        setSelected((current) => {
+          const next = new Set(current)
+          for (const id of rangeIds) {
+            if (checked) next.add(id)
+            else next.delete(id)
+          }
+          return [...next]
+        })
+        lastSelectedIdRef.current = nodeId
+        return
+      }
+    }
+    setSelected((current) =>
+      checked ? (current.includes(nodeId) ? current : [...current, nodeId]) : current.filter((id) => id !== nodeId),
+    )
+    lastSelectedIdRef.current = nodeId
+  }
+
+  useEffect(() => {
+    if (!selected.length || adding || editing || previewing || deleting || deletingBatch) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setSelected([])
+        lastSelectedIdRef.current = null
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selected.length, adding, editing, previewing, deleting, deletingBatch])
+
   async function batch(value: boolean) {
+    if (!selectedNodes.length || batchBusy) return
+    setBatchBusy(true)
     try {
-      await api('/nodes/batch', { method: 'PATCH', body: JSON.stringify({ ids: selected, enabled: value }) })
-      setSelected([])
+      await api('/nodes/batch', {
+        method: 'PATCH',
+        body: JSON.stringify({ ids: selectedNodes.map((node) => node.id), enabled: value }),
+      })
+      clearSelection()
       await reload()
       toast.success(value ? '节点已启用' : '节点已停用')
     } catch (reason) {
       toast.error(reason instanceof Error ? reason.message : '操作失败')
+    } finally {
+      setBatchBusy(false)
     }
   }
   async function syncAfterDelete(deletedCount: number) {
@@ -85,7 +162,7 @@ export function NodesPage() {
         body: JSON.stringify({ ids: deletingBatch.map((node) => node.id) }),
       })
       setDeletingBatch(undefined)
-      setSelected([])
+      clearSelection()
       await syncAfterDelete(result.deleted)
       const details = [
         result.deleted ? `删除 ${result.deleted} 个` : '',
@@ -106,7 +183,7 @@ export function NodesPage() {
     )
   }
   return (
-    <div className="nodes-page">
+    <div className={cn('nodes-page', selectedNodes.length > 0 && 'has-selection')}>
       <div className="page-heading">
         <h1>节点</h1>
         <Button onClick={() => setAdding(true)}>
@@ -127,7 +204,7 @@ export function NodesPage() {
             onChange={(event) => {
               setQuery(event.target.value)
               setPage(1)
-              setSelected([])
+              clearSelection()
             }}
           />
           {query && (
@@ -138,7 +215,7 @@ export function NodesPage() {
                 onClick={() => {
                   setQuery('')
                   setPage(1)
-                  setSelected([])
+                  clearSelection()
                   searchRef.current?.focus()
                 }}
               >
@@ -149,6 +226,31 @@ export function NodesPage() {
         </InputGroup>
         <Select
           items={[
+            { value: 'all', label: '全部来源' },
+            { value: 'manual', label: '仅手动节点' },
+            { value: 'subscription', label: '仅订阅节点' },
+          ]}
+          value={management || 'all'}
+          onValueChange={(value) => {
+            if (value === null) return
+            setManagement(value === 'all' ? '' : value)
+            setPage(1)
+            clearSelection()
+          }}
+        >
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectItem value="all">全部来源</SelectItem>
+              <SelectItem value="manual">仅手动节点</SelectItem>
+              <SelectItem value="subscription">仅订阅节点</SelectItem>
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        <Select
+          items={[
             { value: 'all', label: '全部标签' },
             ...tagOptions.map((tag) => ({ value: tag.id, label: tag.name })),
           ]}
@@ -157,7 +259,7 @@ export function NodesPage() {
             if (value === null) return
             setTagId(value === 'all' ? '' : value)
             setPage(1)
-            setSelected([])
+            clearSelection()
           }}
         >
           <SelectTrigger>
@@ -184,7 +286,7 @@ export function NodesPage() {
             if (value === null) return
             setProtocol(value === 'all' ? '' : value)
             setPage(1)
-            setSelected([])
+            clearSelection()
           }}
         >
           <SelectTrigger>
@@ -212,7 +314,7 @@ export function NodesPage() {
             if (value === null) return
             setEnabled(value === 'all' ? '' : value)
             setPage(1)
-            setSelected([])
+            clearSelection()
           }}
         >
           <SelectTrigger>
@@ -226,26 +328,6 @@ export function NodesPage() {
             </SelectGroup>
           </SelectContent>
         </Select>
-        {selected.length > 0 && (
-          <div className="batch-actions">
-            <span>已选 {selected.length}</span>
-            <Button variant="outline" size="sm" onClick={() => void batch(true)}>
-              启用
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => void batch(false)}>
-              停用
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={!deletableSelected.length}
-              onClick={() => setDeletingBatch(selectedNodes)}
-            >
-              <Trash2 data-icon="inline-start" />
-              删除
-            </Button>
-          </div>
-        )}
       </div>
       {error && !initialLoading && <PageState loading={false} error={error} />}
       <section className="section table-wrap" aria-busy={loading}>
@@ -253,11 +335,59 @@ export function NodesPage() {
           <TableHeader>
             <TableRow>
               <TableHead className="checkbox">
-                <Checkbox
-                  aria-label="全选"
-                  checked={Boolean(data?.items.length) && selected.length === data?.items.length}
-                  onCheckedChange={(checked) => setSelected(checked ? data?.items.map((item) => item.id) || [] : [])}
-                />
+                <div className="checkbox-header">
+                  <Checkbox
+                    aria-label="全选本页"
+                    checked={allPageSelected}
+                    indeterminate={somePageSelected}
+                    disabled={!pageItems.length}
+                    onCheckedChange={(checked) => {
+                      lastSelectedIdRef.current = null
+                      setSelected(checked ? pageItems.map((item) => item.id) : [])
+                    }}
+                  />
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <button
+                          type="button"
+                          className="checkbox-menu-trigger"
+                          aria-label="更多选择方式"
+                          title="快捷选择"
+                          disabled={!pageItems.length}
+                        />
+                      }
+                    >
+                      <ChevronDown className="size-3.5" aria-hidden="true" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="w-auto min-w-44">
+                      <DropdownMenuItem
+                        disabled={!pageItems.length}
+                        onClick={() => {
+                          lastSelectedIdRef.current = null
+                          setSelected(pageItems.map((item) => item.id))
+                        }}
+                      >
+                        <span className="flex-1">全选本页</span>
+                        <span className="text-xs text-muted-foreground tabular-nums">{pageItems.length}</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={!pageManualItems.length}
+                        onClick={() => {
+                          lastSelectedIdRef.current = null
+                          setSelected(pageManualItems.map((item) => item.id))
+                        }}
+                      >
+                        <span className="flex-1">仅选本页手动节点</span>
+                        <span className="text-xs text-muted-foreground tabular-nums">{pageManualItems.length}</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem disabled={!selectedNodes.length} onClick={clearSelection}>
+                        取消选择
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               </TableHead>
               <TableHead>节点</TableHead>
               <TableHead>协议</TableHead>
@@ -276,66 +406,72 @@ export function NodesPage() {
                   </TableCell>
                 </TableRow>
               ))
-            ) : data?.items.length ? (
-              data.items.map((node) => (
-                <TableRow key={node.id}>
-                  <TableCell className="checkbox">
-                    <Checkbox
-                      aria-label={`选择 ${node.name}`}
-                      checked={selected.includes(node.id)}
-                      onCheckedChange={(checked) =>
-                        setSelected(checked ? [...selected, node.id] : selected.filter((id) => id !== node.id))
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <div className="node-name">
-                      <span className="cell-main">{node.name}</span>
-                      {node.management === 'manual' && <Badge variant="secondary">手动</Badge>}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <code className="protocol">{node.protocol}</code>
-                  </TableCell>
-                  <TableCell>
-                    {node.server}:{node.port}
-                  </TableCell>
-                  <TableCell>
-                    <div className="tags">
-                      {node.tags.length ? (
-                        node.tags.map((tag) => <span key={tag}>{tag}</span>)
-                      ) : (
-                        <span className="muted">-</span>
+            ) : pageItems.length ? (
+              pageItems.map((node) => {
+                const isSelected = selectedSet.has(node.id)
+                return (
+                  <TableRow key={node.id} data-state={isSelected ? 'selected' : undefined}>
+                    <TableCell className="checkbox">
+                      <Checkbox
+                        aria-label={`选择 ${node.name}`}
+                        checked={isSelected}
+                        onClick={(event) => {
+                          shiftPressedRef.current = event.shiftKey
+                        }}
+                        onCheckedChange={(checked) => toggleRowSelection(node.id, Boolean(checked))}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <div className="node-name">
+                        <span className="cell-main">{node.name}</span>
+                        {node.management === 'manual' && <Badge variant="secondary">手动</Badge>}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <code className="protocol">{node.protocol}</code>
+                    </TableCell>
+                    <TableCell>
+                      {node.server}:{node.port}
+                    </TableCell>
+                    <TableCell>
+                      <div className="tags">
+                        {node.tags.length ? (
+                          node.tags.map((tag) => <span key={tag}>{tag}</span>)
+                        ) : (
+                          <span className="muted">-</span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Status value={node.enabled ? 'ready' : 'idle'} />
+                    </TableCell>
+                    <TableCell className="actions">
+                      <IconButton label="预览" onClick={() => setPreviewing(node)}>
+                        <Eye />
+                      </IconButton>
+                      {node.url && (
+                        <IconButton label="复制链接" onClick={() => copyUrl(node)}>
+                          <Copy />
+                        </IconButton>
                       )}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Status value={node.enabled ? 'ready' : 'idle'} />
-                  </TableCell>
-                  <TableCell className="actions">
-                    <IconButton label="预览" onClick={() => setPreviewing(node)}>
-                      <Eye />
-                    </IconButton>
-                    {node.url && (
-                      <IconButton label="复制链接" onClick={() => copyUrl(node)}>
-                        <Copy />
+                      <IconButton label="编辑" onClick={() => setEditing(node)}>
+                        <Pencil />
                       </IconButton>
-                    )}
-                    <IconButton label="编辑" onClick={() => setEditing(node)}>
-                      <Pencil />
-                    </IconButton>
-                    {node.canDelete && (
-                      <IconButton label="删除" onClick={() => setDeleting(node)}>
-                        <Trash2 />
-                      </IconButton>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))
+                      {node.canDelete && (
+                        <IconButton label="删除" onClick={() => setDeleting(node)}>
+                          <Trash2 />
+                        </IconButton>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                )
+              })
             ) : (
               <TableRow>
                 <TableCell colSpan={7} className="empty">
-                  {query.trim() ? '未找到匹配的节点，请更换关键词或调整筛选条件' : '暂无节点'}
+                  {query.trim() || management || tagId || protocol || enabled
+                    ? '未找到匹配的节点，请更换关键词或调整筛选条件'
+                    : '暂无节点'}
                 </TableCell>
               </TableRow>
             )}
@@ -349,7 +485,7 @@ export function NodesPage() {
           aria-label="上一页"
           disabled={page <= 1}
           onClick={() => {
-            setSelected([])
+            clearSelection()
             setPage(page - 1)
           }}
         >
@@ -364,13 +500,76 @@ export function NodesPage() {
           aria-label="下一页"
           disabled={page >= pages}
           onClick={() => {
-            setSelected([])
+            clearSelection()
             setPage(page + 1)
           }}
         >
           <ChevronRight />
         </Button>
       </div>
+      {selectedNodes.length > 0 && (
+        <div className="batch-dock-wrap" role="region" aria-label="批量操作" aria-live="polite">
+          <div className="batch-dock">
+            <div className="batch-dock-info">
+              <span className="batch-dock-count tabular-nums">{selectedNodes.length}</span>
+              <span>已选</span>
+              <span className="batch-dock-sub">· {selectionSummary}</span>
+            </div>
+            <span className="batch-dock-divider" aria-hidden="true" />
+            <div className="batch-dock-actions">
+              <button
+                type="button"
+                className="batch-dock-btn"
+                disabled={batchBusy || deletingBusy}
+                onClick={() => void batch(true)}
+              >
+                启用
+              </button>
+              <button
+                type="button"
+                className="batch-dock-btn"
+                disabled={batchBusy || deletingBusy}
+                onClick={() => void batch(false)}
+              >
+                停用
+              </button>
+              {deletableSelected.length > 0 ? (
+                <button
+                  type="button"
+                  className="batch-dock-btn batch-dock-btn-danger"
+                  disabled={batchBusy || deletingBusy}
+                  onClick={() => setDeletingBatch(selectedNodes)}
+                >
+                  <Trash2 className="size-3.5" aria-hidden="true" />
+                  <span>删除 {deletableSelected.length} 个</span>
+                </button>
+              ) : (
+                <Tooltip>
+                  <TooltipTrigger render={<span className="inline-flex" tabIndex={0} />}>
+                    <button type="button" className="batch-dock-btn batch-dock-btn-danger" disabled>
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                      <span>删除</span>
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" sideOffset={8}>
+                    订阅节点由节点源管理，无法直接删除
+                  </TooltipContent>
+                </Tooltip>
+              )}
+              <button
+                type="button"
+                className="batch-dock-close"
+                aria-label="取消选择"
+                title="取消选择 (Esc)"
+                disabled={batchBusy || deletingBusy}
+                onClick={clearSelection}
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {previewing && <NodePreviewDialog node={previewing} onClose={() => setPreviewing(undefined)} />}
       {editing && (
         <NodeDialog
@@ -420,11 +619,26 @@ export function NodesPage() {
           description={`将删除 ${deletingBatchCount} 个手动节点${
             deletingBatchSkipped ? `，跳过 ${deletingBatchSkipped} 个订阅节点` : ''
           }。混合来源节点会解除手动来源，订阅来源仍持有的节点不会被删除。`}
-          confirmLabel="删除"
+          confirmLabel={`删除 ${deletingBatchCount} 个手动节点`}
           busy={deletingBusy}
           onClose={() => setDeletingBatch(undefined)}
           onConfirm={() => void removeBatch()}
-        />
+        >
+          {deletingBatchManual.length > 0 && (
+            <div className="delete-preview-box">
+              <div className="delete-preview-list">
+                {deletingBatchManual.slice(0, 5).map((node) => (
+                  <span key={node.id} className="delete-preview-chip" title={node.name}>
+                    {node.name}
+                  </span>
+                ))}
+                {deletingBatchManual.length > 5 && (
+                  <span className="delete-preview-more">等共 {deletingBatchManual.length} 个</span>
+                )}
+              </div>
+            </div>
+          )}
+        </AppConfirmDialog>
       )}
     </div>
   )

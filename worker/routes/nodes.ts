@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { and, asc, count, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, count, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { PhysicalProxyConfig, ProxyConfig } from '../db'
 import { nodes, physicalNodes, sources } from '../db'
 import { body, fail, ok } from '../http'
@@ -346,10 +346,16 @@ nodesRouter.get('/', async (c) => {
   const protocol = c.req.query('protocol')?.trim()
   const enabled = c.req.query('enabled')
   const tagId = c.req.query('tagId')?.trim()
+  const management = c.req.query('management')?.trim()
   const query = c.req.query('q')?.trim().slice(0, 100)
   const filters = and(
     protocol ? eq(physicalNodes.protocol, protocol) : undefined,
     enabled === 'true' ? eq(nodes.enabled, true) : enabled === 'false' ? eq(nodes.enabled, false) : undefined,
+    management === 'manual'
+      ? eq(sources.kind, 'manual')
+      : management === 'subscription'
+        ? ne(sources.kind, 'manual')
+        : undefined,
     tagId
       ? sql`(
           EXISTS (SELECT 1 FROM node_tags nt WHERE nt.node_id = ${nodes.id} AND nt.tag_id = ${tagId})
