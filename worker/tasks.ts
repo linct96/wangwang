@@ -45,13 +45,6 @@ class PermanentJobError extends Error {
   }
 }
 
-const orphanTagsSql = `
-  NOT EXISTS (SELECT 1 FROM node_tags WHERE tag_id=tags.id)
-  AND NOT EXISTS (SELECT 1 FROM source_tags WHERE tag_id=tags.id)
-  AND NOT EXISTS (SELECT 1 FROM profile_tag_filters WHERE tag_id=tags.id)
-  AND NOT EXISTS (SELECT 1 FROM profile_node_tags WHERE tag_id=tags.id)
-  AND NOT EXISTS (SELECT 1 FROM profile_slot_tags WHERE tag_id=tags.id)`
-
 const affectedSourceProfilesSql = `
   SELECT p.id FROM profiles p WHERE
     EXISTS (SELECT 1 FROM profile_node_sources b WHERE b.profile_id=p.id AND b.source_id=?)
@@ -71,12 +64,9 @@ function sourceUrl(value: string) {
 }
 
 export async function cleanupOrphanPhysicalNodes(env: Env) {
-  await env.DB.batch([
-    env.DB.prepare(
-      'DELETE FROM physical_nodes WHERE NOT EXISTS (SELECT 1 FROM nodes WHERE nodes.physical_node_id = physical_nodes.id)',
-    ),
-    env.DB.prepare(`DELETE FROM tags WHERE ${orphanTagsSql}`),
-  ])
+  await env.DB.prepare(
+    'DELETE FROM physical_nodes WHERE NOT EXISTS (SELECT 1 FROM nodes WHERE nodes.physical_node_id = physical_nodes.id)',
+  ).run()
 }
 
 export function parseSubscriptionUserinfo(value: string | null) {
@@ -302,7 +292,6 @@ async function commitSourceRefresh(
         `DELETE FROM physical_nodes WHERE ${guard} AND NOT EXISTS (SELECT 1 FROM nodes WHERE physical_node_id = physical_nodes.id)`,
       ).bind(...guardValues),
     )
-    statements.push(env.DB.prepare(`DELETE FROM tags WHERE ${guard} AND ${orphanTagsSql}`).bind(...guardValues))
   }
   const info = response.subscriptionInfo
   const keepInfo = response.notModified && !info

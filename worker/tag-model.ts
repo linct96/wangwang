@@ -6,6 +6,13 @@ export type TagRecord = {
 
 export type TagView = Pick<TagRecord, 'id' | 'name'>
 
+export type TagUsageView = TagView & {
+  nodeCount: number
+  sourceCount: number
+  profileCount: number
+  canDelete: boolean
+}
+
 export function normalizeTagName(value: string) {
   return value.trim().replace(/[A-Z]/g, (char) => char.toLowerCase())
 }

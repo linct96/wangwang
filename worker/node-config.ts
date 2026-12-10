@@ -126,6 +126,16 @@ export const nodeUpdateSchema = z.object({
     .optional(),
 })
 export const nodeBatchSchema = z.object({ ids: z.array(z.string()).min(1).max(100), enabled: z.boolean() })
+export const nodeBatchTagsSchema = z
+  .object({
+    ids: z.array(z.string().min(1).max(64)).min(1).max(100),
+    mode: z.enum(['add', 'remove', 'replace']),
+    tags: z.array(z.string().trim().min(1, '标签不能为空').max(24, '单个标签不能超过 24 个字符')).max(10),
+  })
+  .refine((value) => value.mode === 'replace' || value.tags.length > 0, {
+    message: '请至少选择一个标签',
+    path: ['tags'],
+  })
 export const nodeDeleteBatchSchema = z.object({ ids: z.array(z.string().min(1).max(64)).min(1).max(100) })
 
 export type ManualConnection = z.infer<typeof manualConnectionSchema>

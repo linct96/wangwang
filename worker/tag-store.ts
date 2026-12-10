@@ -1,5 +1,5 @@
 import { normalizeTagInputs, normalizeTagName } from './tag-model'
-import type { TagRecord, TagView } from './tag-model'
+import type { TagRecord, TagUsageView, TagView } from './tag-model'
 
 function placeholders(length: number) {
   return Array.from({ length }, () => '?').join(',')
@@ -64,6 +64,68 @@ export async function replaceNodeDirectTagsForNodes(env: Env, nodeIds: string[],
     )
   await env.DB.batch(statements)
   return tags
+}
+
+export async function addNodeDirectTagsForNodes(
+  env: Env,
+  nodeIds: string[],
+  names: string[],
+  maxPerNode = 10,
+): Promise<{ overflowCount: number }> {
+  if (!nodeIds.length || !names.length) return { overflowCount: 0 }
+  const displayNames = normalizeTagInputs(names, maxPerNode)
+  const addedNormalized = displayNames.map(normalizeTagName)
+  const existingRows = await env.DB.prepare(
+    `SELECT nt.node_id AS nodeId, t.normalized_name AS normalizedName
+     FROM node_tags nt
+     JOIN tags t ON t.id = nt.tag_id
+     WHERE nt.node_id IN (SELECT value FROM json_each(?))`,
+  )
+    .bind(JSON.stringify(nodeIds))
+    .all<{ nodeId: string; normalizedName: string }>()
+
+  const byNode = new Map<string, Set<string>>()
+  for (const row of existingRows.results) {
+    const set = byNode.get(row.nodeId) || new Set<string>()
+    set.add(row.normalizedName)
+    byNode.set(row.nodeId, set)
+  }
+
+  let overflowCount = 0
+  for (const nodeId of nodeIds) {
+    const merged = new Set(byNode.get(nodeId) || [])
+    for (const normalized of addedNormalized) merged.add(normalized)
+    if (merged.size > maxPerNode) overflowCount += 1
+  }
+  if (overflowCount > 0) return { overflowCount }
+
+  const tags = await ensureTags(env, displayNames)
+  if (tags.length) {
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO node_tags (node_id, tag_id)
+       SELECT node_ids.value, tag_ids.value FROM json_each(?) node_ids CROSS JOIN json_each(?) tag_ids`,
+    )
+      .bind(JSON.stringify(nodeIds), JSON.stringify(tags.map((tag) => tag.id)))
+      .run()
+  }
+  return { overflowCount: 0 }
+}
+
+export async function removeNodeDirectTagsForNodes(env: Env, nodeIds: string[], names: string[]) {
+  if (!nodeIds.length || !names.length) return
+  const normalized = normalizeTagInputs(names, names.length).map(normalizeTagName)
+  const rows = await env.DB.prepare(`SELECT id FROM tags WHERE normalized_name IN (${placeholders(normalized.length)})`)
+    .bind(...normalized)
+    .all<{ id: string }>()
+  const tagIds = rows.results.map(({ id }) => id)
+  if (!tagIds.length) return
+  await env.DB.prepare(
+    `DELETE FROM node_tags
+     WHERE node_id IN (SELECT value FROM json_each(?))
+       AND tag_id IN (SELECT value FROM json_each(?))`,
+  )
+    .bind(JSON.stringify(nodeIds), JSON.stringify(tagIds))
+    .run()
 }
 
 export async function replaceSourceTags(env: Env, sourceId: string, names: string[]) {
@@ -149,7 +211,109 @@ export async function profileFilterTagIds(env: Env, profileId: string) {
   return rows.results.map((row) => row.tagId)
 }
 
+const soleTagInProfileNodeBindingSql = `EXISTS (
+  SELECT 1 FROM profile_node_tags pnt
+  WHERE pnt.tag_id = tags.id
+    AND NOT EXISTS (
+      SELECT 1 FROM profile_node_tags other
+      WHERE other.profile_id = pnt.profile_id AND other.tag_id != pnt.tag_id
+    )
+)`
+
+const soleTagInProfileSlotBindingSql = `EXISTS (
+  SELECT 1 FROM profile_slot_tags pst
+  WHERE pst.tag_id = tags.id
+    AND NOT EXISTS (
+      SELECT 1 FROM profile_slot_tags other
+      WHERE other.profile_id = pst.profile_id
+        AND other.slot_key = pst.slot_key
+        AND other.tag_id != pst.tag_id
+    )
+)`
+
 export async function listTags(env: Env) {
   const rows = await env.DB.prepare('SELECT id, name FROM tags ORDER BY normalized_name').all<TagView>()
   return rows.results
+}
+
+export async function listTagsWithUsage(env: Env): Promise<TagUsageView[]> {
+  const [tagRows, nodeCountRows, sourceCountRows, profileCountRows, requiredTagRows] = await Promise.all([
+    env.DB.prepare('SELECT id, name FROM tags ORDER BY normalized_name').all<TagView>(),
+    env.DB.prepare(
+      `SELECT tagId, count(*) AS nodeCount FROM (
+         SELECT nt.tag_id AS tagId, nt.node_id AS nodeId
+         FROM node_tags nt
+         JOIN nodes n ON n.id = nt.node_id
+         JOIN sources s ON s.id = n.source_id
+         WHERE s.enabled = 1
+         UNION
+         SELECT st.tag_id AS tagId, n.id AS nodeId
+         FROM source_tags st
+         JOIN sources s ON s.id = st.source_id
+         JOIN nodes n ON n.source_id = st.source_id
+         WHERE s.enabled = 1
+       ) GROUP BY tagId`,
+    ).all<{ tagId: string; nodeCount: number }>(),
+    env.DB.prepare('SELECT tag_id AS tagId, count(*) AS sourceCount FROM source_tags GROUP BY tag_id').all<{
+      tagId: string
+      sourceCount: number
+    }>(),
+    env.DB.prepare(
+      `SELECT tagId, count(*) AS profileCount FROM (
+         SELECT tag_id AS tagId, profile_id AS profileId FROM profile_node_tags
+         UNION
+         SELECT tag_id AS tagId, profile_id AS profileId FROM profile_slot_tags
+         UNION
+         SELECT tag_id AS tagId, profile_id AS profileId FROM profile_tag_filters
+       ) GROUP BY tagId`,
+    ).all<{ tagId: string; profileCount: number }>(),
+    env.DB.prepare(
+      `SELECT id AS tagId FROM tags WHERE ${soleTagInProfileNodeBindingSql} OR ${soleTagInProfileSlotBindingSql}`,
+    ).all<{ tagId: string }>(),
+  ])
+
+  const nodeCounts = new Map(nodeCountRows.results.map((row) => [row.tagId, Number(row.nodeCount)]))
+  const sourceCounts = new Map(sourceCountRows.results.map((row) => [row.tagId, Number(row.sourceCount)]))
+  const profileCounts = new Map(profileCountRows.results.map((row) => [row.tagId, Number(row.profileCount)]))
+  const requiredIds = new Set(requiredTagRows.results.map((row) => row.tagId))
+
+  return tagRows.results.map((tag) => ({
+    id: tag.id,
+    name: tag.name,
+    nodeCount: nodeCounts.get(tag.id) || 0,
+    sourceCount: sourceCounts.get(tag.id) || 0,
+    profileCount: profileCounts.get(tag.id) || 0,
+    canDelete: !requiredIds.has(tag.id),
+  }))
+}
+
+export async function tagRequiredByProfile(env: Env, tagId: string) {
+  const row = await env.DB.prepare(
+    `SELECT 1 AS required FROM tags WHERE id = ? AND (${soleTagInProfileNodeBindingSql} OR ${soleTagInProfileSlotBindingSql}) LIMIT 1`,
+  )
+    .bind(tagId)
+    .first<{ required: number }>()
+  return Boolean(row)
+}
+
+export async function affectedProfileIdsForTag(env: Env, tagId: string) {
+  const rows = await env.DB.prepare(
+    `SELECT profile_id AS id FROM profile_node_tags WHERE tag_id = ?
+     UNION
+     SELECT profile_id AS id FROM profile_slot_tags WHERE tag_id = ?
+     UNION
+     SELECT profile_id AS id FROM profile_tag_filters WHERE tag_id = ?`,
+  )
+    .bind(tagId, tagId, tagId)
+    .all<{ id: string }>()
+  return rows.results.map(({ id }) => id)
+}
+
+export async function deleteTagIfNotRequired(env: Env, tagId: string) {
+  const result = await env.DB.prepare(
+    `DELETE FROM tags WHERE id = ? AND NOT (${soleTagInProfileNodeBindingSql} OR ${soleTagInProfileSlotBindingSql})`,
+  )
+    .bind(tagId)
+    .run()
+  return Number(result.meta.changes) > 0
 }

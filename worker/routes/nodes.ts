@@ -28,6 +28,7 @@ import {
   connectionView,
   MANUAL_SOURCE_ID,
   nodeBatchSchema,
+  nodeBatchTagsSchema,
   nodeCreateSchema,
   nodeDeleteBatchSchema,
   nodeImportSchema,
@@ -35,7 +36,13 @@ import {
   preferredNodeCreateSchema,
 } from '../node-config'
 import { mergeTagViews, normalizeTagInputs } from '../tag-model'
-import { nodeTagViews, replaceNodeDirectTags, replaceNodeDirectTagsForNodes } from '../tag-store'
+import {
+  addNodeDirectTagsForNodes,
+  nodeTagViews,
+  removeNodeDirectTagsForNodes,
+  replaceNodeDirectTags,
+  replaceNodeDirectTagsForNodes,
+} from '../tag-store'
 import type { PreferredEndpoint } from '../../shared/preferred-node'
 
 export const nodesRouter = new Hono<{ Bindings: Env }>()
@@ -437,6 +444,34 @@ nodesRouter.patch('/batch', async (c) => {
     .run()
   await enqueueProfilesForNodes(c.env, input.ids)
   return ok(c, { updated: input.ids.length })
+})
+
+nodesRouter.patch('/batch/tags', async (c) => {
+  const input = await body(c, nodeBatchTagsSchema)
+  const uniqueIds = [...new Set(input.ids)]
+  const existingRows = await db(c.env)
+    .select({ id: nodes.id })
+    .from(nodes)
+    .where(sql`${nodes.id} IN (SELECT value FROM json_each(${JSON.stringify(uniqueIds)}))`)
+  const existingIds = existingRows.map(({ id }) => id)
+  if (!existingIds.length) return fail(c, 404, 'NODE_NOT_FOUND', '所选节点不存在')
+
+  const tagNames = normalizeTagInputs(input.tags, 10)
+  if (input.mode === 'add') {
+    const { overflowCount } = await addNodeDirectTagsForNodes(c.env, existingIds, tagNames, 10)
+    if (overflowCount > 0)
+      return fail(c, 409, 'NODE_TAG_LIMIT', `有 ${overflowCount} 个节点追加后会超过单节点 10 个标签上限，未执行修改`)
+  } else if (input.mode === 'remove') {
+    await removeNodeDirectTagsForNodes(c.env, existingIds, tagNames)
+  } else {
+    await replaceNodeDirectTagsForNodes(c.env, existingIds, tagNames)
+  }
+
+  await c.env.DB.prepare('UPDATE nodes SET updated_at = ? WHERE id IN (SELECT value FROM json_each(?))')
+    .bind(Date.now(), JSON.stringify(existingIds))
+    .run()
+  await enqueueProfilesForNodes(c.env, existingIds)
+  return ok(c, { updated: existingIds.length })
 })
 
 nodesRouter.delete('/batch', async (c) => {
