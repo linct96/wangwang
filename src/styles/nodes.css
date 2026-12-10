@@ -93,15 +93,53 @@
     flex-wrap: wrap;
     gap: 4px;
   }
-  .tags > span:not(.muted),
+  .tag-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    color: var(--secondary-foreground);
+    background: var(--secondary);
+    font-size: 11px;
+    line-height: 1.45;
+    cursor: pointer;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      color 0.15s ease;
+  }
+  .tag-chip:hover {
+    background: color-mix(in oklch, var(--secondary) 75%, var(--foreground) 12%);
+  }
+  .tag-chip:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+  .tag-chip-inherited {
+    background: transparent;
+    border-color: var(--border);
+    border-style: dashed;
+    color: var(--muted-foreground);
+  }
+  .tag-chip-inherited:hover {
+    background: var(--muted);
+    color: var(--foreground);
+  }
+  .tag-chip.is-active {
+    background: var(--primary);
+    border-color: var(--primary);
+    border-style: solid;
+    color: var(--primary-foreground);
+  }
+  .tag-chip.is-active:hover {
+    background: color-mix(in oklch, var(--primary) 90%, var(--background));
+  }
   .protocol {
     padding: 2px 6px;
     border-radius: var(--radius-sm);
     color: var(--secondary-foreground);
     background: var(--secondary);
-    font-size: 11px;
-  }
-  .protocol {
     display: inline-block;
     font-size: 12px;
   }
@@ -296,6 +334,125 @@
 .delete-preview-more {
   font-size: 12px;
   color: var(--muted-foreground);
+}
+
+.tag-manager {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tag-manager-create {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tag-manager-list {
+  max-height: min(52dvh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+
+.tag-manager-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  min-height: 48px;
+}
+
+.tag-manager-row + .tag-manager-row {
+  border-top: 1px solid var(--border);
+}
+
+.tag-manager-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.tag-manager-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.tag-manager-name:hover {
+  background: color-mix(in oklch, var(--secondary) 75%, var(--foreground) 12%);
+}
+
+.tag-manager-name:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.tag-manager-name.is-active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.tag-manager-usage {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.tag-manager-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.tag-manager-edit-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.tag-manager-empty,
+.batch-tags-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+.batch-tags-empty {
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklch, var(--muted) 40%, transparent);
+}
+
+.tag-manager-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
 }
 
 @keyframes batchDockIn {

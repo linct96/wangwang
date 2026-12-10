@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, Copy, Eye, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Copy, Eye, Pencil, Plus, Tags, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { useApi } from '@/api/use-api'
 import type { NodeItem, TagOption } from '@/api/types'
 import { AppConfirmDialog, IconButton, PageState, Status } from '@/components/app-primitives'
 import { AddNodeDialog, NodeDialog, NodePreviewDialog } from './node-dialogs'
+import { BatchTagsDialog, TagManagerDialog } from './tag-dialogs'
 import '@/styles/nodes.css'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
@@ -40,6 +41,8 @@ export function NodesPage() {
   const lastSelectedIdRef = useRef<string | null>(null)
   const shiftPressedRef = useRef(false)
   const [adding, setAdding] = useState(false)
+  const [managingTags, setManagingTags] = useState(false)
+  const [batchTagging, setBatchTagging] = useState(false)
   const [previewing, setPreviewing] = useState<NodeItem>()
   const [editing, setEditing] = useState<NodeItem>()
   const [deleting, setDeleting] = useState<NodeItem>()
@@ -98,7 +101,17 @@ export function NodesPage() {
   }
 
   useEffect(() => {
-    if (!selected.length || adding || editing || previewing || deleting || deletingBatch) return
+    if (
+      !selected.length ||
+      adding ||
+      managingTags ||
+      batchTagging ||
+      editing ||
+      previewing ||
+      deleting ||
+      deletingBatch
+    )
+      return
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setSelected([])
@@ -107,7 +120,7 @@ export function NodesPage() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selected.length, adding, editing, previewing, deleting, deletingBatch])
+  }, [selected.length, adding, managingTags, batchTagging, editing, previewing, deleting, deletingBatch])
 
   async function batch(value: boolean) {
     if (!selectedNodes.length || batchBusy) return
@@ -175,6 +188,14 @@ export function NodesPage() {
       setDeletingBusy(false)
     }
   }
+  function applyTagFilter(nextTagId: string) {
+    setTagId(nextTagId)
+    setPage(1)
+    clearSelection()
+  }
+  function toggleTagFilter(targetTagId: string) {
+    applyTagFilter(tagId === targetTagId ? '' : targetTagId)
+  }
   function copyUrl(node: NodeItem) {
     if (!node.url) return
     void navigator.clipboard.writeText(node.url).then(
@@ -186,10 +207,16 @@ export function NodesPage() {
     <div className={cn('nodes-page', selectedNodes.length > 0 && 'has-selection')}>
       <div className="page-heading">
         <h1>节点</h1>
-        <Button onClick={() => setAdding(true)}>
-          <Plus data-icon="inline-start" />
-          添加节点
-        </Button>
+        <div className="heading-actions">
+          <Button variant="outline" onClick={() => setManagingTags(true)}>
+            <Tags data-icon="inline-start" />
+            管理标签
+          </Button>
+          <Button onClick={() => setAdding(true)}>
+            <Plus data-icon="inline-start" />
+            添加节点
+          </Button>
+        </div>
       </div>
       <div className="toolbar">
         <InputGroup className="w-full md:w-64 md:shrink-0">
@@ -437,8 +464,45 @@ export function NodesPage() {
                     </TableCell>
                     <TableCell>
                       <div className="tags">
-                        {node.tags.length ? (
-                          node.tags.map((tag) => <span key={tag}>{tag}</span>)
+                        {node.directTags.length || node.inheritedTags.length ? (
+                          (() => {
+                            const directIds = new Set(node.directTags.map((tag) => tag.id))
+                            const inheritedOnly = node.inheritedTags.filter((tag) => !directIds.has(tag.id))
+                            return (
+                              <>
+                                {node.directTags.map((tag) => {
+                                  const active = tagId === tag.id
+                                  return (
+                                    <button
+                                      key={tag.id}
+                                      type="button"
+                                      className={cn('tag-chip', active && 'is-active')}
+                                      title={active ? '点击取消按此标签筛选' : '点击按此标签筛选'}
+                                      aria-pressed={active}
+                                      onClick={() => toggleTagFilter(tag.id)}
+                                    >
+                                      {tag.name}
+                                    </button>
+                                  )
+                                })}
+                                {inheritedOnly.map((tag) => {
+                                  const active = tagId === tag.id
+                                  return (
+                                    <button
+                                      key={tag.id}
+                                      type="button"
+                                      className={cn('tag-chip tag-chip-inherited', active && 'is-active')}
+                                      title={active ? '来源继承 · 点击取消按此标签筛选' : '来源继承 · 点击按此标签筛选'}
+                                      aria-pressed={active}
+                                      onClick={() => toggleTagFilter(tag.id)}
+                                    >
+                                      {tag.name}
+                                    </button>
+                                  )
+                                })}
+                              </>
+                            )
+                          })()
                         ) : (
                           <span className="muted">-</span>
                         )}
@@ -535,6 +599,15 @@ export function NodesPage() {
               >
                 停用
               </button>
+              <button
+                type="button"
+                className="batch-dock-btn"
+                disabled={batchBusy || deletingBusy}
+                onClick={() => setBatchTagging(true)}
+              >
+                <Tags className="size-3.5" aria-hidden="true" />
+                <span>标签</span>
+              </button>
               {deletableSelected.length > 0 ? (
                 <button
                   type="button"
@@ -571,6 +644,40 @@ export function NodesPage() {
             </div>
           </div>
         </div>
+      )}
+      {managingTags && (
+        <TagManagerDialog
+          activeTagId={tagId}
+          onClose={() => setManagingTags(false)}
+          onChanged={async (deletedTagId) => {
+            await reloadTags()
+            if (deletedTagId && deletedTagId === tagId) {
+              applyTagFilter('')
+              return
+            }
+            await reload()
+          }}
+          onSelectTagFilter={applyTagFilter}
+        />
+      )}
+      {batchTagging && selectedNodes.length > 0 && (
+        <BatchTagsDialog
+          nodes={selectedNodes}
+          tagOptions={tagOptions}
+          onClose={() => setBatchTagging(false)}
+          onSaved={async (mode, updatedCount) => {
+            setBatchTagging(false)
+            clearSelection()
+            if (mode !== 'add' && tagId && page > 1) {
+              setPage(1)
+              await reloadTags()
+            } else {
+              await Promise.all([reload(), reloadTags()])
+            }
+            const actionLabel = mode === 'add' ? '已追加标签' : mode === 'remove' ? '已移除标签' : '已更新标签'
+            toast.success(`${actionLabel}（${updatedCount} 个节点）`)
+          }}
+        />
       )}
       {previewing && <NodePreviewDialog node={previewing} onClose={() => setPreviewing(undefined)} />}
       {editing && (

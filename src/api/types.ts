@@ -41,6 +41,13 @@ export type TagOption = {
   name: string
 }
 
+export type TagUsage = TagOption & {
+  nodeCount: number
+  sourceCount: number
+  profileCount: number
+  canDelete: boolean
+}
+
 export type NodeItem = {
   id: string
   name: string
