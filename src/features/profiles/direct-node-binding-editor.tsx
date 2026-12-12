@@ -48,13 +48,16 @@ export function DirectNodeBindingEditor({
   const groups = useMemo(() => {
     const map = new Map<string, NodeOption[]>()
     for (const node of visible) {
-      map.set(node.sourceId, [...(map.get(node.sourceId) || []), node])
+      const group = map.get(node.sourceId)
+      if (group) group.push(node)
+      else map.set(node.sourceId, [node])
     }
     return map
   }, [visible])
 
   const sourceOptions = useMemo(() => [...new Map(nodes.map((node) => [node.sourceId, node.sourceName]))], [nodes])
   const nodesById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
+  const selectedNodeIdSet = useMemo(() => new Set(value.nodeIds), [value.nodeIds])
   const selectedNodeIds = useMemo(
     () =>
       allowReorder
@@ -101,8 +104,8 @@ export function DirectNodeBindingEditor({
   }
 
   const selectedVisibleCount = useMemo(
-    () => visible.filter((n) => value.nodeIds.includes(n.id)).length,
-    [visible, value.nodeIds],
+    () => visible.reduce((count, node) => (selectedNodeIdSet.has(node.id) ? count + 1 : count), 0),
+    [visible, selectedNodeIdSet],
   )
 
   return (
@@ -212,7 +215,7 @@ export function DirectNodeBindingEditor({
                 </div>
                 <div className="direct-node-items-list">
                   {items.map((node) => {
-                    const checked = value.nodeIds.includes(node.id)
+                    const checked = selectedNodeIdSet.has(node.id)
                     const enabled = node.enabled && node.sourceEnabled
                     return (
                       <label
