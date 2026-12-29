@@ -4,6 +4,8 @@ React SPA + TanStack Router + Tailwind CSS + shadcn/ui + Sonner + Hono + Drizzle
 
 ## 开发
 
+使用 Node.js 22.19+ 和 pnpm。`pnpm dev` 通过项目内的 Cloudflare CLI（`cf`）启动 Vite，`pnpm build` 依次生成 Worker 类型、进行类型检查并构建到 `.cloudflare/output/v1/`。只需生成类型时运行 `pnpm cf-typegen`。
+
 ```bash
 pnpm install
 pnpm db:migrate:local
@@ -12,7 +14,7 @@ pnpm dev
 
 开发模式由 Cloudflare Vite Plugin 启动本地 Worker，前端 API 统一请求本地 Worker。首次开发或重建本地数据库时执行 `pnpm db:migrate:local`，数据结构和初始化的 `system-manual` 节点源均来自正式 D1 baseline。
 
-本地绑定来自 `wrangler.jsonc`：D1 `DB`、KV `KV`、Queue `JOBS`、静态资源 `ASSETS`。本地 Worker 密钥放在 `.dev.vars`（可复制 `.dev.vars.example`）。
+本地绑定来自 `cloudflare.config.ts`：D1 `DB`、KV `KV`、Queue `JOBS`、静态资源 `ASSETS`。本地 Worker 密钥放在 `.dev.vars`（可复制 `.dev.vars.example`）。
 
 - 前端：`src/`
 - Worker API：`worker/`
@@ -21,16 +23,22 @@ pnpm dev
 
 ## D1
 
-创建远程数据库后，将返回的 `database_id` 写入 `wrangler.jsonc`：
+本地状态位于 `.cloudflare/state/v3/`，不会自动读取 Wrangler 的 `.wrangler/state/v3/`。如需沿用旧 D1，停止开发服务，备份两个目录，运行一次 `pnpm db:migrate:local` 创建新库。在两个目录各自的 `d1/miniflare-D1DatabaseObject/` 下确认源库和目标库（排除 `metadata.sqlite`），用 `sqlite3 <旧库路径> ".backup '<新库路径>'"` 覆盖新库，再运行本地迁移。仅适用于同一迁移基线；此操作不迁移 KV。
+
+直接部署前用 `cf` 单独登录（不复用 Wrangler 登录），准备 D1、KV 和 `wangwang-jobs` 队列，配置 Worker 密钥。新建 D1 示例：
 
 ```bash
-pnpm wrangler d1 create wangwang-db
-pnpm cf-typegen
+pnpm exec cf auth login
+pnpm exec cf d1 create --name wangwang-db
+export WANGWANG_D1_ID='<D1 UUID>'
+export WANGWANG_KV_ID='<KV namespace ID>'
+pnpm db:migrate:remote "$WANGWANG_D1_ID"
+pnpm run deploy
 ```
 
 正式上线的初始化基线为 `drizzle/0000_initial.sql`，一次创建完整表结构、约束、索引及 `system-manual` 节点源。Drizzle 只保留对应的初始快照；后续表结构变更通过 `pnpm db:generate` 生成增量迁移。
 
-开发期迁移链已合并。已有数据库不能直接应用新基线，必须先清空或重建，同时清理 `d1_migrations` 迁移记录；此操作会删除账号、节点、模板及配置数据。使用新建的远端 D1 时，更新 `database_id` 后执行 `pnpm db:migrate:remote`。重建本地数据库后，重启开发服务并重新初始化管理员。
+开发期迁移链已合并。已有数据库不能直接应用新基线，必须先清空或重建，同时清理 `d1_migrations` 迁移记录；此操作会删除账号、节点、模板及配置数据。使用新建的远端 D1 时，将数据库 UUID 作为参数传给 `pnpm db:migrate:remote`。`pnpm run deploy` 在构建前检查上述两个环境变量，拒绝缺失、格式错误或使用本地占位值的 ID。单独运行 `pnpm build` 或 `pnpm package:deploy` 时，未设置的 ID 仍使用本地占位值，此类构建产物不可直接上线。重建本地数据库后，重启开发服务并重新初始化管理员。
 
 ## VLESS ALPN
 
@@ -54,7 +62,7 @@ console.log(await response.json())
 
 ## 原子刷新与任务重试
 
-确认 Cloudflare 配置包含两个 Cron：到期源刷新与任务恢复 `*/5 * * * *`、规则集同步 `17 3 * * *`（UTC）。源按设置的间隔计算到期时间，每 5 分钟扫描入队，并非每 5 分钟都下载；还需考虑队列等待和执行耗时。Wrangler 部署会同步触发器；发布包从构建配置写入 `manifest.triggers.crons`，部署向导读取并配置 Cloudflare Schedules。Cron 变更可能需要最多 15 分钟生效；已有实例需要重新部署更新后的 Worker 和触发器。
+确认 Cloudflare 配置包含两个 Cron：到期源刷新与任务恢复 `*/5 * * * *`、规则集同步 `17 3 * * *`（UTC）。源按设置的间隔计算到期时间，每 5 分钟扫描入队，并非每 5 分钟都下载；还需考虑队列等待和执行耗时。`cf deploy` 部署会同步触发器；发布包从构建配置写入 `manifest.triggers.crons`，部署向导读取并配置 Cloudflare Schedules。Cron 变更可能需要最多 15 分钟生效；已有实例需要重新部署更新后的 Worker 和触发器。
 
 创建源即设置下次刷新时间；修改名称、标签等不推迟原计划，修改间隔或重新启用才重新计时。旧数据缺失下次刷新时间时，按上次成功刷新时间（没有则按创建时间）与间隔判断到期；间隔为 0 或停用的源不参与自动刷新。
 
@@ -82,7 +90,7 @@ console.log(await response.json())
 
 **最终 YAML 包含原始订阅 URL（可能含订阅密钥），请勿公开分享。** Mihomo 直接拉取上游，内容必须兼容其 provider；不自动转换订阅格式，本地节点别名、单节点停用与本地标签筛选不会同步。
 
-部署前运行 `pnpm db:migrate:remote`（本地为 `pnpm db:migrate:local`），应用初始化基线及后续增量迁移，再部署 Worker。未选择「全部订阅源」时返回空列表。
+部署前运行 `pnpm db:migrate:remote "$WANGWANG_D1_ID"`（本地为 `pnpm db:migrate:local`），应用初始化基线及后续增量迁移，再部署 Worker。未选择「全部订阅源」时返回空列表。
 
 ## 测试
 
@@ -102,5 +110,6 @@ pnpm format:check
 pnpm lint
 pnpm test
 pnpm build
-pnpm deploy
+# 按上方 D1 章节配置生产资源后再部署
+pnpm run deploy
 ```

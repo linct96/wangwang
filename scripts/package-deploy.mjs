@@ -11,9 +11,10 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const deployDir = path.join(root, '.deploy')
 const stage = path.join(deployDir, `wangwang-${tag}`)
 const output = path.join(deployDir, `wangwang-deploy-v${version}.tar.gz`)
+const workerDir = path.join(root, '.cloudflare/output/v1/workers/default')
 let config
 try {
-  config = JSON.parse(await readFile(path.join(root, 'dist/admin/wangwang/wrangler.json'), 'utf8'))
+  config = JSON.parse(await readFile(path.join(workerDir, 'worker.config.json'), 'utf8'))
 } catch (cause) {
   throw new Error('无法读取 Worker 构建配置，请先运行 pnpm build', { cause })
 }
@@ -21,8 +22,8 @@ try {
 await rm(deployDir, { recursive: true, force: true })
 await mkdir(path.join(stage, 'assets'), { recursive: true })
 await mkdir(path.join(stage, 'migrations'), { recursive: true })
-await cp(path.join(root, 'dist/admin/wangwang/index.js'), path.join(stage, 'worker.js'))
-await cp(path.join(root, 'dist/admin/client'), path.join(stage, 'assets'), { recursive: true })
+await cp(path.join(workerDir, 'bundle', config.manifest.mainModule), path.join(stage, 'worker.js'))
+await cp(path.join(workerDir, 'assets'), path.join(stage, 'assets'), { recursive: true })
 await cp(path.join(root, 'drizzle'), path.join(stage, 'migrations'), {
   recursive: true,
   filter: (source) => path.basename(source) !== 'meta',
@@ -50,7 +51,9 @@ await writeFile(
       assetsDir: 'assets',
       assetsFile: 'assets.json',
       migrationsDir: 'migrations',
-      triggers: { crons: config.triggers.crons },
+      triggers: {
+        crons: config.triggers.filter((trigger) => trigger.type === 'scheduled').map((trigger) => trigger.schedule),
+      },
       requiredBindings: {
         d1: ['DB'],
         kv: ['KV'],

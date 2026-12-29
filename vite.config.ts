@@ -10,9 +10,6 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 9787,
   },
-  build: {
-    outDir: 'dist/admin',
-  },
   plugins: [react(), tailwindcss(), cloudflare()],
   resolve: {
     alias: { '@': `${import.meta.dirname}/src` },

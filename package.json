@@ -4,20 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "dev": "cf dev",
+    "build": "cf workers types && tsc -b && cf build",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint",
     "test": "vitest run",
     "test:watch": "vitest",
     "preview": "vite preview",
-    "deploy": "pnpm build && wrangler deploy",
+    "deploy": "node scripts/check-deploy-env.mjs && pnpm build && cf deploy --prebuilt",
     "package:deploy": "pnpm build && node scripts/package-deploy.mjs",
-    "cf-typegen": "wrangler types",
+    "cf-typegen": "cf workers types",
     "db:generate": "drizzle-kit generate",
-    "db:migrate:local": "wrangler d1 migrations apply DB --local",
-    "db:migrate:remote": "wrangler d1 migrations apply DB --remote"
+    "db:migrate:local": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local --dir drizzle",
+    "db:migrate:remote": "cf d1 migrations apply --dir drizzle"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
@@ -47,12 +47,13 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.53.1",
+    "@cloudflare/vite-plugin": "^2.2.3",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.1.0",
+    "cf": "^1.4.0",
     "drizzle-kit": "^0.31.10",
     "oxfmt": "^0.65.0",
     "oxlint": "^1.79.0",
@@ -60,7 +61,7 @@
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.2",
     "vite": "^8.2.2",
-    "vitest": "^5.0.4",
-    "wrangler": "^4.125.0"
-  }
+    "vitest": "^5.0.4"
+  },
+  "packageManager": "pnpm@12.26.0"
 }

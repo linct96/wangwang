@@ -32,7 +32,7 @@ import type { TemplateSourceSlot } from './templates/source-slots'
 import { templateIncludeAllFlags } from './templates/validator'
 
 const MAX_SOURCE_BYTES = 1024 * 1024
-export const MAX_JOB_ATTEMPTS = 4 // 首次执行 + wrangler.jsonc 中的 3 次重试。
+export const MAX_JOB_ATTEMPTS = 4 // 首次执行 + cloudflare.config.ts 中的 3 次重试。
 const JOB_LEASE_MS = 16 * 60_000 // 超过 Queue 消费者的 15 分钟执行上限，崩溃后由定时恢复。
 const RECOVERY_SEND_MS = 5 * 60_000
 
